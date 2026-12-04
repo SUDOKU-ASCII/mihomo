@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# sync-tsudoku.sh [REF]
+#
+# Brings transport/tsudoku/{sudoku,session,mux,httpht} up to REF of the
+# upstream tsudoku repository (default: its default branch; "latest-tag":
+# its highest version tag). Each file is merged three ways: the upstream
+# file at the recorded commit is the base, ours keeps the local changes for
+# Go 1.20 and mihomo, and upstream at REF brings the new changes. Both
+# upstream versions get the same mechanical rewrites first (import paths,
+# modules), so that only real upstream changes reach the merge.
+#
+# Exits 0 when up to date or merged (the tree is changed, not committed),
+# 1 on conflicts, leaving the tree as it was.
+set -euo pipefail
+
+ROOT=$(git rev-parse --show-toplevel)
+DEST=transport/tsudoku
+PKGS=(sudoku session mux httpht)
+REPO=${TSUDOKU_REPO:-https://github.com/SUDOKU-ASCII/tsudoku.git}
+REF=${1:-HEAD}
+cd "$ROOT"
+
+BASE=$(sed -n 's/^commit: //p' "$DEST/UPSTREAM")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git clone -q "$REPO" "$tmp/up"
+if [ "$REF" = latest-tag ]; then
+	REF=$(git -C "$tmp/up" tag --list 'v*' --sort=-v:refname | head -n1)
+	[ -n "$REF" ] || { echo "no upstream tags" >&2; exit 1; }
+fi
+NEW=$(git -C "$tmp/up" rev-parse "$REF^{commit}")
+if [ "$NEW" = "$BASE" ]; then
+	echo "tsudoku: up to date at $NEW"
+	exit 0
+fi
+echo "tsudoku: $BASE -> $NEW ($REF)"
+
+# rewrite applies to an upstream tree what every synced file needs.
+rewrite() {
+	find "$1" -name '*.go' -print0 | xargs -0 perl -pi -e '
+		s#github.com/SUDOKU-ASCII/tsudoku/#github.com/metacubex/mihomo/transport/tsudoku/#g;
+		s#github.com/sagernet/quic-go#github.com/metacubex/quic-go#g;
+		s#^(\t)"math/rand/v2"$#$1rand "github.com/metacubex/randv2"#;
+		s#^(\t\w+ )"math/rand/v2"$#$1"github.com/metacubex/randv2"#;
+		s#^(\t(?:\w+ )?)"net/http/httptest"$#$1"github.com/metacubex/http/httptest"#;
+		s#^(\t(?:\w+ )?)"net/http"$#$1"github.com/metacubex/http"#;
+		s#^(\t(?:\w+ )?)"crypto/tls"$#$1"github.com/metacubex/tls"#;
+		s#^(\t(?:\w+ )?)"crypto/sha3"$#$1"golang.org/x/crypto/sha3"#;
+		s#sha3\.NewSHAKE256\(\)#sha3.NewShake256()#g;
+	'
+}
+
+export_tree() { # commit dir
+	mkdir -p "$2"
+	for p in "${PKGS[@]}"; do
+		if git -C "$tmp/up" cat-file -e "$1:$p" 2>/dev/null; then
+			git -C "$tmp/up" archive "$1" "$p" | tar -x -C "$2"
+		fi
+	done
+	rewrite "$2"
+}
+export_tree "$BASE" "$tmp/base"
+export_tree "$NEW" "$tmp/new"
+
+cp -R "$DEST" "$tmp/ours.orig"
+conflicts=()
+files=$(cd "$tmp" && { find base new -type f -name '*.go'; } | sed 's#^[a-z]*/##' | sort -u)
+for f in $files; do
+	b=$tmp/base/$f n=$tmp/new/$f o=$DEST/$f
+	if [ -f "$b" ] && [ -f "$n" ]; then
+		[ -f "$o" ] || continue # removed here on purpose
+		git merge-file -q -L ours -L base -L upstream "$o" "$b" "$n" || conflicts+=("$f")
+	elif [ -f "$n" ]; then # added upstream
+		if [ -f "$o" ]; then
+			git merge-file -q -L ours -L base -L upstream "$o" /dev/null "$n" || conflicts+=("$f")
+		else
+			mkdir -p "$(dirname "$o")"
+			cp "$n" "$o"
+		fi
+	elif [ -f "$o" ]; then # removed upstream
+		if cmp -s "$o" "$b"; then
+			rm "$o"
+		else
+			conflicts+=("$f (removed upstream, changed here)")
+		fi
+	fi
+done
+
+if [ ${#conflicts[@]} -gt 0 ]; then
+	rm -rf "$DEST"
+	cp -R "$tmp/ours.orig" "$DEST"
+	echo "tsudoku: conflicts with upstream $NEW:" >&2
+	printf '  %s\n' "${conflicts[@]}" >&2
+	exit 1
+fi
+
+perl -pi -e "s/^commit: .*/commit: $NEW/" "$DEST/UPSTREAM"
+gofmt -w "$DEST"
+echo "tsudoku: merged $NEW"
