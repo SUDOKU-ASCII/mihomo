@@ -25,8 +25,22 @@ type SudokuServer struct {
 	PathRoot               string   `json:"path-root,omitempty"`
 	Fallback               string   `json:"fallback,omitempty"`
 
+	// Version 2 is tsudoku: Key is then the server's private key.
+	Version     int          `json:"version,omitempty"`
+	Users       []SudokuUser `json:"users,omitempty"`
+	PaddingRate float64      `json:"padding-rate,omitempty"`
+	UDPMode     string       `json:"udp-mode,omitempty"`
+	HTTPHT      bool         `json:"httpht,omitempty"`
+
 	// mihomo private extension (not the part of standard Sudoku protocol)
 	MuxOption sing.MuxOption `json:"mux-option,omitempty"`
+}
+
+// SudokuUser is a version 2 user: its credential and, for logs and rules,
+// its name.
+type SudokuUser struct {
+	Key   string `json:"key"`
+	Alias string `json:"alias,omitempty"`
 }
 
 func (s SudokuServer) String() string {

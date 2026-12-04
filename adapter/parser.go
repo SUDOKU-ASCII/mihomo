@@ -180,7 +180,11 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 		if err != nil {
 			break
 		}
-		proxy, err = outbound.NewSudoku(*sudokuOption)
+		if sudokuOption.Version == 2 {
+			proxy, err = outbound.NewTSudoku(*sudokuOption)
+		} else {
+			proxy, err = outbound.NewSudoku(*sudokuOption)
+		}
 	case "masque":
 		masqueOption := &outbound.MasqueOption{BasicOption: basicOption}
 		err = decoder.Decode(mapping, masqueOption)

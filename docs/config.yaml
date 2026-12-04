@@ -1697,6 +1697,23 @@ proxies: # socks5
       # multiplex: "off" # 兼容旧配置；设置时优先于顶层 multiplex
     enable-pure-downlink: false # 可选：false=带宽优化下行；true=纯 Sudoku 下行
 
+  # sudoku v2 (tsudoku)，详见 docs/tsudoku.md；密钥用 `mihomo generate tsudoku-keypair` / `mihomo generate tsudoku-user` 生成
+  - name: sudoku-v2
+    type: sudoku
+    version: 2 # 2 即 tsudoku；不填或 1 为上面的 sudoku v1
+    server: server_ip/domain # 1.2.3.4 or domain
+    port: 443
+    key: "<user_private_key>" # 用户私钥（tsudoku-user 的 PrivateKey）
+    server-key: "<server_public_key>" # 服务端公钥（tsudoku-keypair 的 PublicKey）
+    # padding-rate: 0 # 可选：填充率，0-1，默认 0
+    # udp-mode: "on" # 可选：on（默认，UDP 走原生 UDP/QUIC）、off（UDP 也走 TCP 会话）、force（TCP 与 UDP 都走原生 UDP/QUIC）
+    # conns: 2 # 可选：会话池大小，默认 2
+    # httpht: # 可选：经 HTTP(S) 请求承载会话，可过 CDN；开启后 UDP 也走会话
+    #   enable: true
+    #   host: "https://cdn.example.com/prefix" # 可选：URL 前缀，默认 http://server:port；udp-mode 为 force 时使用 HTTP/3（须为 https）
+    #   skip-cert-verify: false
+    #   fingerprint: "" # 可选：证书指纹
+
   # anytls
   - name: anytls
     type: anytls
@@ -2623,6 +2640,21 @@ listeners:
       # path-root: "" # 可选：HTTP 隧道端点一级路径前缀（双方需一致），例如 "aabbcc" 或 "/aabbcc/" => /aabbcc/session、/aabbcc/stream、/aabbcc/api/v1/upload、/aabbcc/ws
     #
     # fallback: "127.0.0.1:80" # 可选：用于可连接请求的回落转发，可与其他服务共端口
+
+  - name: sudoku-v2-in-1
+    type: sudoku
+    version: 2 # 2 即 tsudoku，详见 docs/tsudoku.md
+    port: 8443 # 原生 UDP 监听同一端口
+    listen: 0.0.0.0
+    key: "<server_private_key>" # 服务端私钥（tsudoku-keypair 的 PrivateKey）
+    users:
+      - key: "<user_credential>" # 用户凭据（tsudoku-user 的 Credential）
+        alias: alice # 可选：用户名，用于日志和 IN-USER 规则；默认为 UID 的十六进制
+    # padding-rate: 0 # 可选：填充率，0-1，默认 0
+    # udp-mode: "on" # 可选：on（默认，在同端口提供原生 UDP）、off
+    # httpht: # 可选：在同端口接受 httpht（HTTP 承载的会话，可放在 CDN 后）
+    #   enable: true
+    # fallback: "127.0.0.1:80" # 可选：握手失败的连接原样转发至此（host:port 或 http(s) URL）；开启 httpht 时其他 HTTP 请求反代至此
 
 
 

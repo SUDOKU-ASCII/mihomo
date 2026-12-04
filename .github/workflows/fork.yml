@@ -1,0 +1,298 @@
+name: Fork
+
+# The fork's automation: nothing here needs a hand but fixing bugs.
+#
+# alpha: daily, merge upstream mihomo Alpha into Alpha, then the latest
+#   tsudoku into transport/tsudoku, and test sudoku. A merge conflict, or a
+#   tsudoku update that fails the tests, is not pushed but reported as an
+#   issue; Alpha otherwise stays a branch to open a PR upstream from.
+# release: when upstream mihomo has a new latest release, build the stable
+#   branch from it plus the fork's changes (Alpha's diff from upstream), run
+#   every test, and if no sudoku test fails, tag it vX.Y.Z-tsudoku and
+#   publish a few binaries. Failures of other tests are upstream's and only
+#   listed; sudoku failures block the release and are summarized in an
+#   issue.
+#
+# Pushing upstream's workflow changes takes a token with the workflow
+# scope: the secret SYNC_TOKEN, a personal access token with contents,
+# workflows, issues and actions write access to this repository, and
+# contents read access to SUDOKU-ASCII/tsudoku, which is private.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Release the latest upstream version again
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: fork
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/MetaCubeX/mihomo.git
+  UPSTREAM_REPO: MetaCubeX/mihomo
+  STABLE: Meta
+  GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+  GOTOOLCHAIN: local
+  CGO_ENABLED: 0
+  SKIP_INTEROP_TEST: 1
+
+jobs:
+  token:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::Add the SYNC_TOKEN secret first, see docs/fork.md"
+            exit 1
+          fi
+
+  alpha:
+    needs: token
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: Alpha
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Disable upstream workflows
+        run: |
+          for w in build.yml test.yml trigger-cmfa-update.yml; do
+            gh workflow disable "$w" -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          done
+      - name: Set up git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "START=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Merge upstream mihomo
+        run: |
+          git fetch --no-tags "$UPSTREAM" Alpha
+          if ! git merge --no-edit -m "Merge upstream mihomo Alpha" FETCH_HEAD; then
+            {
+              echo "Merging upstream mihomo Alpha ($(git rev-parse FETCH_HEAD)) into Alpha conflicts:"
+              echo; echo '```'; git diff --name-only --diff-filter=U; echo '```'
+            } > body.md
+            git merge --abort
+            .github/scripts/report.sh "Alpha: conflict with upstream mihomo" body.md
+            exit 1
+          fi
+      - name: Test sudoku after the merge
+        id: merged
+        run: .github/scripts/test-sudoku.sh quick summary.md
+        continue-on-error: true
+      - name: Report the merge
+        if: steps.merged.outcome == 'failure'
+        run: |
+          cp summary.md body.md
+          .github/scripts/report.sh "Alpha: sudoku tests fail after merging upstream mihomo" body.md
+      - name: Sync tsudoku
+        env:
+          TSUDOKU_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          before=$(git rev-parse HEAD)
+          if ! .github/scripts/sync-tsudoku.sh 2> >(tee sync.log >&2); then
+            { echo "Syncing upstream tsudoku failed:"; echo; echo '```'; cat sync.log; echo '```'; } > body.md
+            .github/scripts/report.sh "Alpha: tsudoku sync failed" body.md
+            exit 0
+          fi
+          git add -A transport/tsudoku
+          git diff --cached --quiet && exit 0
+          git commit -m "tsudoku: sync upstream $(sed -n 's/^commit: //p' transport/tsudoku/UPSTREAM)"
+          if ! .github/scripts/test-sudoku.sh quick summary.md; then
+            cp summary.md body.md
+            .github/scripts/report.sh "Alpha: sudoku tests fail with upstream tsudoku" body.md
+            git reset --hard "$before" # keep the update out until fixed
+          fi
+      - name: Push
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$START" ]; then
+            git push origin HEAD:Alpha
+          fi
+      - name: Summary
+        if: always()
+        run: '[ -f summary.md ] && cat summary.md >> "$GITHUB_STEP_SUMMARY" || true'
+
+  release:
+    needs: [token, alpha]
+    if: ${{ !cancelled() && needs.token.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      upstream: ${{ steps.check.outputs.upstream }}
+      commit: ${{ steps.build.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: Alpha
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+      - name: Check for a new upstream release
+        id: check
+        run: |
+          upstream=$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)
+          tag="$upstream-tsudoku"
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null && [ "${{ inputs.force }}" != true ]; then
+            echo "$tag is out"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.new == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Build the stable tree
+        id: build
+        if: steps.check.outputs.new == 'true'
+        env:
+          UP: ${{ steps.check.outputs.upstream }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "$UPSTREAM" "Alpha:refs/remotes/upstream/Alpha" "refs/tags/$UP:refs/tags/$UP"
+          git fetch origin "$STABLE:refs/remotes/origin/$STABLE" || true
+          # the fork's changes: Alpha since the upstream commit it last merged
+          base=$(git merge-base origin/Alpha upstream/Alpha)
+          git diff --binary "$base" origin/Alpha > fork.patch
+          cp -R .github/scripts "$RUNNER_TEMP/scripts"
+          git switch --detach "$UP"
+          if ! git apply --3way --index fork.patch 2> apply.log; then
+            {
+              echo "Applying the fork's changes to $UP conflicts:"
+              echo; echo '```'; cat apply.log; git diff --name-only --diff-filter=U; echo '```'
+            } > "$RUNNER_TEMP/body.md"
+            "$RUNNER_TEMP/scripts/report.sh" "Release $TAG: conflict with upstream" "$RUNNER_TEMP/body.md"
+            exit 1
+          fi
+          parents=(-p "$UP")
+          stable=$(git rev-parse -q --verify "origin/$STABLE^{commit}" || true)
+          if [ -n "$stable" ] && [ "$stable" != "$(git rev-parse "$UP^{commit}")" ]; then
+            parents=(-p "$stable" "${parents[@]}")
+          fi
+          commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" \
+            -m "Release $TAG: mihomo $UP with tsudoku" -m "Fork changes from Alpha $(git rev-parse --short origin/Alpha).")
+          git reset -q --hard "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Test
+        if: steps.check.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          if ! "$RUNNER_TEMP/scripts/test-sudoku.sh" full summary.md; then
+            cp summary.md "$RUNNER_TEMP/body.md"
+            "$RUNNER_TEMP/scripts/report.sh" "Release $TAG: sudoku tests fail" "$RUNNER_TEMP/body.md"
+            exit 1
+          fi
+      - name: Push the stable branch and the tag
+        if: steps.check.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git push origin "HEAD:refs/heads/$STABLE"
+          git tag -f "$TAG"
+          git push -f origin "refs/tags/$TAG"
+      - name: Summary
+        if: always()
+        run: '[ -f summary.md ] && cat summary.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.check.outputs.new == 'true'
+        with:
+          name: tests
+          path: |
+            summary.md
+            test.json
+          if-no-files-found: ignore
+
+  build:
+    needs: release
+    if: needs.release.outputs.commit != ''
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64, goamd64: v1 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: linux, goarch: arm, goarm: "7", name: armv7 }
+          - { goos: darwin, goarch: amd64, goamd64: v1 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64, goamd64: v1 }
+          - { goos: windows, goarch: arm64 }
+          - { goos: freebsd, goarch: amd64, goamd64: v1 }
+          - { goos: openbsd, goarch: amd64, goamd64: v1 }
+          - { goos: android, goarch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOAMD64: ${{ matrix.goamd64 }}
+          GOARM: ${{ matrix.goarm }}
+          VERSION: ${{ needs.release.outputs.tag }}
+        run: |
+          name="mihomo-$GOOS-${{ matrix.name || matrix.goarch }}-$VERSION"
+          go build -tags with_gvisor -trimpath -o "mihomo$( [ "$GOOS" = windows ] && echo .exe )" -ldflags \
+            "-X 'github.com/metacubex/mihomo/constant.Version=$VERSION' -X 'github.com/metacubex/mihomo/constant.BuildTime=$(date -u)' -w -s -buildid="
+          mkdir dist
+          if [ "$GOOS" = windows ]; then
+            zip -j "dist/$name.zip" mihomo.exe
+          else
+            gzip -c mihomo > "dist/$name.gz"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.goos }}-${{ matrix.name || matrix.goarch }}
+          path: dist/*
+
+  publish:
+    needs: [release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: bin-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: tests
+          path: tests
+      - name: Publish
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          UP: ${{ needs.release.outputs.upstream }}
+        run: |
+          cd dist && sha256sum * > SHA256SUMS && cd ..
+          {
+            echo "mihomo [$UP](https://github.com/$UPSTREAM_REPO/releases/tag/$UP) with sudoku v2 (tsudoku), see [docs/tsudoku.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/tsudoku.md)."
+            echo
+            cat tests/summary.md 2>/dev/null || true
+          } > notes.md
+          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" -y 2>/dev/null || true
+          gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --latest
