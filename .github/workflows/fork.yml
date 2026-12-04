@@ -15,7 +15,8 @@ name: Fork
 #
 # Pushing upstream's workflow changes takes a token with the workflow
 # scope: the secret SYNC_TOKEN, a personal access token with contents,
-# workflows, issues and actions write access to this repository.
+# workflows, issues and actions write access to this repository, and
+# contents read access to SUDOKU-ASCII/tsudoku, which is private.
 on:
   schedule:
     - cron: "17 * * * *"
@@ -89,11 +90,13 @@ jobs:
           cp summary.md body.md
           .github/scripts/report.sh "Alpha: sudoku tests fail after merging upstream mihomo" body.md
       - name: Sync tsudoku
+        env:
+          TSUDOKU_TOKEN: ${{ secrets.SYNC_TOKEN }}
         run: |
           before=$(git rev-parse HEAD)
           if ! .github/scripts/sync-tsudoku.sh 2> >(tee sync.log >&2); then
-            { echo "Syncing tsudoku conflicts with local changes:"; echo; echo '```'; cat sync.log; echo '```'; } > body.md
-            .github/scripts/report.sh "Alpha: conflict with upstream tsudoku" body.md
+            { echo "Syncing upstream tsudoku failed:"; echo; echo '```'; cat sync.log; echo '```'; } > body.md
+            .github/scripts/report.sh "Alpha: tsudoku sync failed" body.md
             exit 0
           fi
           git add -A transport/tsudoku

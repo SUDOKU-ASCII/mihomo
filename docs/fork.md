@@ -44,7 +44,7 @@
 
 ## 设置
 
-- 在仓库的 *Settings → Secrets and variables → Actions* 中添加 secret `SYNC_TOKEN`：一个仅限本仓库的 fine-grained personal access token，需要以下权限的读写：Contents、Workflows、Issues、Actions。上游修改它自己的工作流文件时，推送这些改动必须用带 Workflows 权限的 token，`GITHUB_TOKEN` 做不到。没有这个 secret 时，工作流会退而使用 `GITHUB_TOKEN`，遇到这类推送就会失败。
+- 在仓库的 *Settings → Secrets and variables → Actions* 中添加 secret `SYNC_TOKEN`：一个仅限本仓库的 fine-grained personal access token，需要以下权限的读写：Contents、Workflows、Issues、Actions。它还需要私有仓库 SUDOKU-ASCII/tsudoku 的 Contents 读权限，用于同步 tsudoku。上游修改它自己的工作流文件时，推送这些改动必须用带 Workflows 权限的 token，`GITHUB_TOKEN` 做不到。没有这个 secret 时，工作流会退而使用 `GITHUB_TOKEN`，遇到这类推送就会失败。
 - 在 *Actions* 页面启用工作流。fork 仓库默认不运行定时工作流。
 
 ## 修 bug

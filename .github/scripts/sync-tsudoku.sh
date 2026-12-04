@@ -10,7 +10,8 @@
 # modules), so that only real upstream changes reach the merge.
 #
 # Exits 0 when up to date or merged (the tree is changed, not committed),
-# 1 on conflicts, leaving the tree as it was.
+# 1 on conflicts or errors, leaving the tree as it was. TSUDOKU_TOKEN, if
+# set, is a token that may read the repository, which is private.
 set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -23,7 +24,11 @@ cd "$ROOT"
 BASE=$(sed -n 's/^commit: //p' "$DEST/UPSTREAM")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git clone -q "$REPO" "$tmp/up"
+auth=()
+if [ -n "${TSUDOKU_TOKEN:-}" ]; then
+	auth=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TSUDOKU_TOKEN" | base64 | tr -d '\n')")
+fi
+git "${auth[@]}" clone -q "$REPO" "$tmp/up"
 if [ "$REF" = latest-tag ]; then
 	REF=$(git -C "$tmp/up" tag --list 'v*' --sort=-v:refname | head -n1)
 	[ -n "$REF" ] || { echo "no upstream tags" >&2; exit 1; }
