@@ -8,8 +8,8 @@
 
 | 分支 | 用途 |
 |---|---|
-| `Alpha`（默认分支） | 开发分支，即上游 Alpha 加上本 fork 的改动。工作流每天把上游 mihomo Alpha 和最新的 tsudoku 合并进来，所以随时可以从这里向上游提 PR。修 bug 也提交到这里。 |
-| `Meta` | 稳定分支，等于上游最新 release 加上本 fork 的改动，由工作流在发版时生成，不要手动提交。 |
+| `Alpha`（默认分支） | 开发分支，即上游 Alpha 加上本 fork 的改动。工作流每天把上游 mihomo Alpha 和 tsudoku 的最新发版合并进来，所以随时可以从这里向上游提 PR。修 bug 也提交到这里。 |
+| `Meta` | 稳定分支，等于上游 mihomo 最新 release 加上本 fork 的改动（其中 tsudoku 为其最新发版），由工作流在发版时生成，不要手动提交。 |
 
 ## 工作流 `fork.yml`
 
@@ -18,7 +18,7 @@
 **alpha 任务**
 
 1. 把上游 `MetaCubeX/mihomo` 的 Alpha 合并进 `Alpha`，然后运行 sudoku 测试（`.github/scripts/test-sudoku.sh quick`）。
-2. 运行 `.github/scripts/sync-tsudoku.sh`，把 tsudoku 默认分支的最新代码三方合并进 `transport/tsudoku/{sudoku,session,mux,httpht}`。合并基准是 `transport/tsudoku/UPSTREAM` 里记录的上游 commit。
+2. 运行 `.github/scripts/sync-tsudoku.sh latest-tag`，把 tsudoku 最新发版（版本号最高的 tag，含 rc；正式版高于同号 rc）三方合并进 `transport/tsudoku/{sudoku,session,mux,httpht}`。合并基准是 `transport/tsudoku/UPSTREAM` 里记录的上游 commit，同一文件里还记录了对应的 tag。
 3. 推送 `Alpha`。下列情况不会推送对应的改动，而是开一个 issue（已有同名 issue 时追加评论），附上冲突文件或测试日志：
    - 与上游 mihomo 合并冲突；
    - 与上游 tsudoku 合并冲突；
@@ -28,7 +28,7 @@
 
 **release 任务**
 
-1. 读取上游最新 release `vX.Y.Z`。如果本仓库已有 `vX.Y.Z-tsudoku`，就结束。
+1. 读取上游 mihomo 最新 release `vX.Y.Z`，以及 `Alpha` 上 `transport/tsudoku/UPSTREAM` 记录的 tsudoku 版本 `vA.B.C`，发版 tag 为 `vX.Y.Z-tsudoku-A.B.C`（如 `v1.19.34-tsudoku-2.0.0-rc04`）。如果本仓库已有这个 tag，就结束。所以 mihomo 或 tsudoku 任一方发了新版，都会自动发版。
 2. 从上游 tag `vX.Y.Z` 出发，套用本 fork 的改动。改动的范围是 `Alpha` 相对于它最后一次合并的上游 commit 的 diff，用 `git apply --3way` 应用。结果作为一个合并提交（父提交为 `Meta` 和上游 tag）写入 `Meta`。
 3. 运行全部测试（`test-sudoku.sh full`）。只有 sudoku 相关的失败会阻止发版：
    - 包路径或测试名含 sudoku 的测试失败；
@@ -36,7 +36,7 @@
    - sudoku 代码无法用 go.mod 中的 Go 版本（1.20）编译。
 
    其他失败属于上游问题，只在摘要中列出。sudoku 失败时，测试日志摘要会写进 issue。
-4. 推送 `Meta` 和 tag `vX.Y.Z-tsudoku`，构建以下平台并发布 release，附 SHA256SUMS 和测试摘要：
+4. 推送 `Meta` 和 tag `vX.Y.Z-tsudoku-A.B.C`，构建以下平台并发布 release，附 SHA256SUMS 和测试摘要：
 
    linux amd64 / arm64 / armv7，darwin amd64 / arm64，windows amd64 / arm64，freebsd amd64，openbsd amd64，android arm64
 

@@ -2,16 +2,17 @@ name: Fork
 
 # The fork's automation: nothing here needs a hand but fixing bugs.
 #
-# alpha: daily, merge upstream mihomo Alpha into Alpha, then the latest
-#   tsudoku into transport/tsudoku, and test sudoku. A merge conflict, or a
-#   tsudoku update that fails the tests, is not pushed but reported as an
-#   issue; Alpha otherwise stays a branch to open a PR upstream from.
-# release: when upstream mihomo has a new latest release, build the stable
-#   branch from it plus the fork's changes (Alpha's diff from upstream), run
-#   every test, and if no sudoku test fails, tag it vX.Y.Z-tsudoku and
-#   publish a few binaries. Failures of other tests are upstream's and only
-#   listed; sudoku failures block the release and are summarized in an
-#   issue.
+# alpha: daily, merge upstream mihomo Alpha into Alpha, then tsudoku's
+#   latest release into transport/tsudoku, and test sudoku. A merge
+#   conflict, or a tsudoku update that fails the tests, is not pushed but
+#   reported as an issue; Alpha otherwise stays a branch to open a PR upstream from.
+# release: when upstream mihomo has a new latest release, or Alpha a new
+#   tsudoku release, build the stable branch from mihomo's release plus the
+#   fork's changes (Alpha's diff from upstream), run every test, and if no
+#   sudoku test fails, tag it vX.Y.Z-tsudoku-A.B.C (mihomo X.Y.Z, tsudoku
+#   A.B.C) and publish a few binaries. Failures of other tests are
+#   upstream's and only listed; sudoku failures block the release and are
+#   summarized in an issue.
 #
 # Pushing upstream's workflow changes takes a token with the workflow
 # scope: the secret SYNC_TOKEN, a personal access token with contents,
@@ -106,14 +107,15 @@ jobs:
           TSUDOKU_TOKEN: ${{ secrets.SYNC_TOKEN }}
         run: |
           before=$(git rev-parse HEAD)
-          if ! .github/scripts/sync-tsudoku.sh 2> >(tee sync.log >&2); then
+          if ! .github/scripts/sync-tsudoku.sh latest-tag 2> >(tee sync.log >&2); then
             { echo "Syncing upstream tsudoku failed:"; echo; echo '```'; cat sync.log; echo '```'; } > body.md
             .github/scripts/report.sh "Alpha: tsudoku sync failed" body.md
             exit 0
           fi
           git add -A transport/tsudoku
           git diff --cached --quiet && exit 0
-          git commit -m "tsudoku: sync upstream $(sed -n 's/^commit: //p' transport/tsudoku/UPSTREAM)"
+          git commit -m "tsudoku: sync upstream $(sed -n 's/^tag: //p' transport/tsudoku/UPSTREAM)" \
+            -m "commit $(sed -n 's/^commit: //p' transport/tsudoku/UPSTREAM)"
           if ! .github/scripts/test-sudoku.sh quick summary.md; then
             cp summary.md body.md
             .github/scripts/report.sh "Alpha: sudoku tests fail with upstream tsudoku" body.md
@@ -136,6 +138,7 @@ jobs:
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       upstream: ${{ steps.check.outputs.upstream }}
+      tsudoku: ${{ steps.check.outputs.tsudoku }}
       commit: ${{ steps.build.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
@@ -147,8 +150,10 @@ jobs:
         id: check
         run: |
           upstream=$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)
-          tag="$upstream-tsudoku"
+          tsudoku=$(git show origin/Alpha:transport/tsudoku/UPSTREAM | sed -n 's/^tag: v//p')
+          tag="$upstream-tsudoku${tsudoku:+-$tsudoku}"
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          echo "tsudoku=$tsudoku" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null && [ "${{ inputs.force }}" != true ]; then
             echo "$tag is out"
@@ -190,7 +195,7 @@ jobs:
             parents=(-p "$stable" "${parents[@]}")
           fi
           commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" \
-            -m "Release $TAG: mihomo $UP with tsudoku" -m "Fork changes from Alpha $(git rev-parse --short origin/Alpha).")
+            -m "Release $TAG: mihomo $UP with tsudoku $(sed -n 's/^tag: //p' transport/tsudoku/UPSTREAM)" -m "Fork changes from Alpha $(git rev-parse --short origin/Alpha).")
           git reset -q --hard "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Test
@@ -287,10 +292,11 @@ jobs:
         env:
           TAG: ${{ needs.release.outputs.tag }}
           UP: ${{ needs.release.outputs.upstream }}
+          TS: ${{ needs.release.outputs.tsudoku }}
         run: |
           cd dist && sha256sum * > SHA256SUMS && cd ..
           {
-            echo "mihomo [$UP](https://github.com/$UPSTREAM_REPO/releases/tag/$UP) with sudoku v2 (tsudoku), see [docs/tsudoku.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/tsudoku.md)."
+            echo "mihomo [$UP](https://github.com/$UPSTREAM_REPO/releases/tag/$UP) with sudoku v2 ([tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) $TS), see [docs/tsudoku.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/tsudoku.md)."
             echo
             cat tests/summary.md 2>/dev/null || true
           } > notes.md
