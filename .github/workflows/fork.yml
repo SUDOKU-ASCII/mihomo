@@ -170,7 +170,10 @@ jobs:
             exit 1
           fi
           parents=(-p "$UP")
-          git rev-parse -q --verify "origin/$STABLE" > /dev/null && parents=(-p "origin/$STABLE" "${parents[@]}")
+          stable=$(git rev-parse -q --verify "origin/$STABLE^{commit}" || true)
+          if [ -n "$stable" ] && [ "$stable" != "$(git rev-parse "$UP^{commit}")" ]; then
+            parents=(-p "$stable" "${parents[@]}")
+          fi
           commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" \
             -m "Release $TAG: mihomo $UP with tsudoku" -m "Fork changes from Alpha $(git rev-parse --short origin/Alpha).")
           git reset -q --hard "$commit"

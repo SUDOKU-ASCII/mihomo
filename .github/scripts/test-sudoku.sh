@@ -31,6 +31,7 @@ if ! GOTOOLCHAIN="go$gover" go build "${pkgs[@]}" > old.log 2>&1; then
 	} >> "$summary"
 	status=1
 fi
+grep -v '^go: downloading' build.log > build.log.tmp; mv build.log.tmp build.log
 if [ -s build.log ]; then
 	{ echo; echo "<details><summary>go test stderr</summary>"; echo; echo '```'; tail -n 80 build.log; echo '```'; echo "</details>"; } >> "$summary"
 fi
