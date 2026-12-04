@@ -46,7 +46,19 @@ env:
   SKIP_INTEROP_TEST: 1
 
 jobs:
+  token:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::Add the SYNC_TOKEN secret first, see docs/fork.md"
+            exit 1
+          fi
+
   alpha:
+    needs: token
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -117,8 +129,8 @@ jobs:
         run: '[ -f summary.md ] && cat summary.md >> "$GITHUB_STEP_SUMMARY" || true'
 
   release:
-    needs: alpha
-    if: ${{ !cancelled() }}
+    needs: [token, alpha]
+    if: ${{ !cancelled() && needs.token.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
