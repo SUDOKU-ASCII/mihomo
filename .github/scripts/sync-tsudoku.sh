@@ -3,7 +3,7 @@
 #
 # Brings transport/tsudoku/{sudoku,session,mux,httpht} up to REF of the
 # upstream tsudoku repository (default: its default branch; "latest-tag":
-# its highest version tag). Each file is merged three ways: the upstream
+# its highest version tag, a release candidate below its release). Each file is merged three ways: the upstream
 # file at the recorded commit is the base, ours keeps the local changes for
 # Go 1.20 and mihomo, and upstream at REF brings the new changes. Both
 # upstream versions get the same mechanical rewrites first (import paths,
@@ -30,11 +30,12 @@ if [ -n "${TSUDOKU_TOKEN:-}" ]; then
 fi
 git "${auth[@]}" clone -q "$REPO" "$tmp/up"
 if [ "$REF" = latest-tag ]; then
-	REF=$(git -C "$tmp/up" tag --list 'v*' --sort=-v:refname | head -n1)
+	REF=$(git -C "$tmp/up" -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | head -n1)
 	[ -n "$REF" ] || { echo "no upstream tags" >&2; exit 1; }
 fi
 NEW=$(git -C "$tmp/up" rev-parse "$REF^{commit}")
-if [ "$NEW" = "$BASE" ]; then
+TAG=$(git -C "$tmp/up" describe --tags --exact-match "$NEW" 2>/dev/null || true)
+if [ "$NEW" = "$BASE" ] && [ "$TAG" = "$(sed -n 's/^tag: //p' "$DEST/UPSTREAM")" ]; then
 	echo "tsudoku: up to date at $NEW"
 	exit 0
 fi
@@ -99,6 +100,11 @@ if [ ${#conflicts[@]} -gt 0 ]; then
 	exit 1
 fi
 
-perl -pi -e "s/^commit: .*/commit: $NEW/" "$DEST/UPSTREAM"
+{
+	grep -Ev '^(commit|tag): ' "$DEST/UPSTREAM"
+	echo "commit: $NEW"
+	if [ -n "$TAG" ]; then echo "tag: $TAG"; fi
+} > "$tmp/UPSTREAM"
+cp "$tmp/UPSTREAM" "$DEST/UPSTREAM"
 gofmt -w "$DEST"
 echo "tsudoku: merged $NEW"
