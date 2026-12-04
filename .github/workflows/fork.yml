@@ -91,7 +91,7 @@ jobs:
       - name: Sync tsudoku
         run: |
           before=$(git rev-parse HEAD)
-          if ! .github/scripts/sync-tsudoku.sh 2> sync.log; then
+          if ! .github/scripts/sync-tsudoku.sh 2> >(tee sync.log >&2); then
             { echo "Syncing tsudoku conflicts with local changes:"; echo; echo '```'; cat sync.log; echo '```'; } > body.md
             .github/scripts/report.sh "Alpha: conflict with upstream tsudoku" body.md
             exit 0
