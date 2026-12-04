@@ -2,7 +2,7 @@ name: Fork
 
 # The fork's automation: nothing here needs a hand but fixing bugs.
 #
-# alpha: hourly, merge upstream mihomo Alpha into Alpha, then the latest
+# alpha: daily, merge upstream mihomo Alpha into Alpha, then the latest
 #   tsudoku into transport/tsudoku, and test sudoku. A merge conflict, or a
 #   tsudoku update that fails the tests, is not pushed but reported as an
 #   issue; Alpha otherwise stays a branch to open a PR upstream from.
@@ -19,7 +19,7 @@ name: Fork
 # contents read access to SUDOKU-ASCII/tsudoku, which is private.
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
       force:
