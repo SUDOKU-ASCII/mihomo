@@ -28,11 +28,10 @@ type SudokuOption struct {
 	Fallback               string                 `inbound:"fallback,omitempty"`
 	HTTPMaskOptions        *SudokuHTTPMaskOptions `inbound:"httpmask,omitempty"`
 
-	// Version 2: key is then the server's private key.
-	Version     int          `inbound:"version,omitempty"`
-	Users       []SudokuUser `inbound:"users,omitempty"`        // v2
-	PaddingRate float64      `inbound:"padding-rate,omitempty"` // v2: in [0, 1]
-	UDPMode     string       `inbound:"udp-mode,omitempty"`     // v2: native UDP, "on" (default) or "off"
+	// sudoku v2, selected by users: key is then the server's private key.
+	Users       []SudokuUser `inbound:"users,omitempty"`
+	PaddingRate float64      `inbound:"padding-rate,omitempty"` // in [0, 1]
+	UDPMode     string       `inbound:"udp-mode,omitempty"`     // native UDP, "on" (default) or "off"
 
 	// mihomo private extension (not the part of standard Sudoku protocol)
 	MuxOption MuxOption `inbound:"mux-option,omitempty"`
@@ -99,9 +98,7 @@ func NewSudoku(options *SudokuOption) (*Sudoku, error) {
 		}
 	}
 	serverConf.MuxOption = options.MuxOption.Build()
-	switch options.Version {
-	case 0, 1:
-	case 2:
+	if len(options.Users) > 0 {
 		serverConf.Version = 2
 		serverConf.PaddingRate = options.PaddingRate
 		serverConf.UDPMode = options.UDPMode
@@ -113,11 +110,8 @@ func NewSudoku(options *SudokuOption) (*Sudoku, error) {
 		for _, u := range options.Users {
 			serverConf.Users = append(serverConf.Users, LC.SudokuUser{Key: u.Key, Alias: u.Alias})
 		}
-		if len(serverConf.Users) == 0 {
-			return nil, fmt.Errorf("sudoku inbound version 2 requires users")
-		}
-	default:
-		return nil, fmt.Errorf("unsupported sudoku version: %d", options.Version)
+	} else if options.PaddingRate != 0 || options.UDPMode != "" {
+		return nil, fmt.Errorf("padding-rate and udp-mode are for sudoku v2, which takes users")
 	}
 
 	return &Sudoku{
@@ -153,13 +147,7 @@ func (s *Sudoku) Listen(tunnel C.Tunnel) error {
 		conf := s.serverConf
 		conf.Listen = addr
 
-		var l C.Listener
-		var err error
-		if conf.Version == 2 {
-			l, err = sudoku.NewV2(conf, lc, tunnel, s.Additions()...)
-		} else {
-			l, err = sudoku.New(conf, lc, tunnel, s.Additions()...)
-		}
+		l, err := sudoku.New(conf, lc, tunnel, s.Additions()...)
 		if err != nil {
 			errs = append(errs, err)
 			continue

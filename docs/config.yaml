@@ -1700,11 +1700,11 @@ proxies: # socks5
   # sudoku v2 (tsudoku)，详见 docs/sudoku-v2.md；密钥用 `mihomo generate sudoku-v2-keypair` / `mihomo generate sudoku-v2-user` 生成
   - name: sudoku-v2
     type: sudoku
-    version: 2 # 2 即 sudoku v2；不填或 1 为上面的 sudoku v1
     server: server_ip/domain # 1.2.3.4 or domain
     port: 443
     key: "<user_private_key>" # 用户私钥（sudoku-v2-user 的 PrivateKey）
-    server-key: "<server_public_key>" # 服务端公钥（sudoku-v2-keypair 的 PublicKey）
+    server-key: "<server_public_key>" # 服务端公钥（sudoku-v2-keypair 的 PublicKey）。写了它即为 v2
+    # low-entropy: true # 可选：整个会话（含握手）用低熵布局，字节平均约 3 位为 1；服务端无需配置，两种布局都收
     # padding-rate: 0 # 可选：填充率，0-1，默认 0
     # udp-mode: "on" # 可选：on（默认，UDP 走原生 UDP/QUIC）、off（UDP 也走 TCP 会话）、force（TCP 与 UDP 都走原生 UDP/QUIC）
     # conns: 2 # 可选：会话池大小，默认 2
@@ -2641,11 +2641,10 @@ listeners:
 
   - name: sudoku-v2-in-1
     type: sudoku
-    version: 2 # 2 即 sudoku v2，详见 docs/sudoku-v2.md
     port: 8443 # 原生 UDP 监听同一端口
     listen: 0.0.0.0
     key: "<server_private_key>" # 服务端私钥（sudoku-v2-keypair 的 PrivateKey）
-    users:
+    users: # 写了它即为 v2，详见 docs/sudoku-v2.md
       - key: "<user_credential>" # 用户凭据（sudoku-v2-user 的 Credential）
         alias: alice # 可选：用户名，用于日志和 IN-USER 规则；默认为 UID 的十六进制
     # padding-rate: 0 # 可选：填充率，0-1，默认 0
