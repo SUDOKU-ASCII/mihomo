@@ -2,16 +2,26 @@ package outbound
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 
 	N "github.com/metacubex/mihomo/common/net"
+	"github.com/metacubex/mihomo/component/ca"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/transport/socks5"
 	"github.com/metacubex/mihomo/transport/sudoku"
 	"github.com/metacubex/mihomo/transport/sudoku/obfs/httpmask"
+	sudokuv2 "github.com/metacubex/mihomo/transport/sudoku/v2"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/httpht"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
+	codec "github.com/metacubex/mihomo/transport/sudoku/v2/sudoku"
+
+	"github.com/metacubex/tls"
 )
 
 type Sudoku struct {
@@ -24,6 +34,12 @@ type Sudoku struct {
 	httpMaskMu     sync.Mutex
 	httpMaskClient *httpmask.TunnelClient
 	httpMaskKey    string
+
+	// sudoku v2, with server-key
+	client  *sudokuv2.Client
+	httpht  *httpht.Dialer
+	tcpQUIC bool // TCP over native UDP
+	udpQUIC bool // UDP over native UDP
 }
 
 type SudokuOption struct {
@@ -48,12 +64,12 @@ type SudokuOption struct {
 	CustomTable        string                 `proxy:"custom-table,omitempty"`  // optional custom byte layout, e.g. xpxvvpvv
 	CustomTables       []string               `proxy:"custom-tables,omitempty"` // optional table rotation patterns, overrides custom-table when non-empty
 
-	// Version 2: key is then the user's private key.
-	Version     int     `proxy:"version,omitempty"`
-	ServerKey   string  `proxy:"server-key,omitempty"`   // v2: the server's public key
-	PaddingRate float64 `proxy:"padding-rate,omitempty"` // v2: in [0, 1]
-	UDPMode     string  `proxy:"udp-mode,omitempty"`     // v2: "on" (default), "off" or "force"
-	Conns       int     `proxy:"conns,omitempty"`        // v2: sessions in the pool, default 2
+	// sudoku v2, selected by server-key: key is then the user's private key.
+	ServerKey   string  `proxy:"server-key,omitempty"`   // the server's public key
+	PaddingRate float64 `proxy:"padding-rate,omitempty"` // in [0, 1]
+	UDPMode     string  `proxy:"udp-mode,omitempty"`     // "on" (default), "off" or "force"
+	Conns       int     `proxy:"conns,omitempty"`        // sessions in the pool, default 2
+	LowEntropy  bool    `proxy:"low-entropy,omitempty"`
 }
 
 // SudokuHTTPMaskOptions carries the session over HTTP. Version 1 uses it
@@ -70,6 +86,9 @@ type SudokuHTTPMaskOptions struct {
 
 // DialContext implements C.ProxyAdapter
 func (s *Sudoku) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
+	if s.client != nil {
+		return s.dialV2(ctx, metadata)
+	}
 	cfg, err := s.buildConfig(metadata)
 	if err != nil {
 		return nil, err
@@ -107,6 +126,9 @@ func (s *Sudoku) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Con
 func (s *Sudoku) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (C.PacketConn, error) {
 	if err := s.ResolveUDP(ctx, metadata); err != nil {
 		return nil, err
+	}
+	if s.client != nil {
+		return s.listenPacketV2(ctx)
 	}
 
 	cfg, err := s.buildConfig(metadata)
@@ -154,9 +176,6 @@ func (s *Sudoku) buildConfig(metadata *C.Metadata) (*sudoku.ProtocolConfig, erro
 }
 
 func NewSudoku(option SudokuOption) (*Sudoku, error) {
-	if option.Version > 1 {
-		return nil, fmt.Errorf("unsupported sudoku version: %d", option.Version)
-	}
 	if option.Server == "" {
 		return nil, fmt.Errorf("server is required")
 	}
@@ -165,6 +184,12 @@ func NewSudoku(option SudokuOption) (*Sudoku, error) {
 	}
 	if option.Key == "" {
 		return nil, fmt.Errorf("key is required")
+	}
+	if option.ServerKey != "" {
+		return newSudokuV2(option)
+	}
+	if option.PaddingRate != 0 || option.UDPMode != "" || option.Conns != 0 || option.LowEntropy {
+		return nil, errors.New("padding-rate, udp-mode, conns and low-entropy are for sudoku v2, which takes server-key")
 	}
 
 	defaultConf := sudoku.DefaultConfig()
@@ -270,6 +295,12 @@ func NewSudoku(option SudokuOption) (*Sudoku, error) {
 }
 
 func (s *Sudoku) Close() error {
+	if s.client != nil {
+		_ = s.client.Close()
+	}
+	if s.httpht != nil {
+		_ = s.httpht.Close()
+	}
 	if s.muxDialer != nil {
 		_ = s.muxDialer.Close()
 	}
@@ -412,4 +443,136 @@ func (s *Sudoku) getOrCreateHTTPMaskClient(cfg *sudoku.ProtocolConfig) (*httpmas
 	s.httpMaskClient = client
 	s.httpMaskKey = key
 	return client, nil
+}
+
+func (s *Sudoku) dialV2(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
+	addr := socks5.ParseAddr(metadata.RemoteAddress())
+	if addr == nil {
+		return nil, fmt.Errorf("invalid target address %s", metadata.RemoteAddress())
+	}
+	var c net.Conn
+	if s.tcpQUIC {
+		c, err = s.client.DialQUICTCP(ctx, addr)
+	} else {
+		c, err = s.client.DialTCP(ctx, addr)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s connect error: %w", s.addr, err)
+	}
+	return NewConn(c, s), nil
+}
+
+func (s *Sudoku) listenPacketV2(ctx context.Context) (_ C.PacketConn, err error) {
+	var d sudokuv2.Datagrams
+	if s.udpQUIC {
+		d, err = s.client.ListenQUICUDP(ctx)
+	} else {
+		d, err = s.client.ListenUDP(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s connect error: %w", s.addr, err)
+	}
+	return NewPacketConn(sudokuv2.NewPacketConn(d), s), nil
+}
+
+// listenPacket returns a socket for UDP to the server, and its address.
+func (s *Sudoku) listenPacket(ctx context.Context) (net.PacketConn, net.Addr, error) {
+	addr, err := resolveUDPAddr(ctx, "udp", s.addr, s.prefer)
+	if err != nil {
+		return nil, nil, err
+	}
+	pc, err := s.dialer.ListenPacket(ctx, "udp", "", addr.AddrPort())
+	if err != nil {
+		return nil, nil, err
+	}
+	return pc, addr, nil
+}
+
+func newSudokuV2(option SudokuOption) (*Sudoku, error) {
+	if option.PaddingRate < 0 || option.PaddingRate > 1 {
+		return nil, fmt.Errorf("padding-rate %v is outside [0, 1]", option.PaddingRate)
+	}
+	udpMode := option.UDPMode
+	switch udpMode {
+	case "":
+		udpMode = "on"
+	case "on", "off", "force":
+	default:
+		return nil, fmt.Errorf(`udp-mode: %q: "on", "off" or "force"`, udpMode)
+	}
+	hs, err := session.NewClient(option.ServerKey, option.Key, option.PaddingRate)
+	if err != nil {
+		return nil, fmt.Errorf("server-key or key: %w", err)
+	}
+	if option.LowEntropy {
+		hs.Layout = codec.LowEntropy
+	}
+	conns := option.Conns
+	if conns <= 0 {
+		conns = 2
+	}
+
+	addr := net.JoinHostPort(option.Server, strconv.Itoa(option.Port))
+	outbound := &Sudoku{
+		Base: NewBase(BaseOption{
+			Name:         option.Name,
+			Addr:         addr,
+			Type:         C.Sudoku,
+			ProviderName: option.ProviderName,
+			UDP:          true,
+			TFO:          option.TFO,
+			MPTCP:        option.MPTCP,
+			Interface:    option.Interface,
+			RoutingMark:  option.RoutingMark,
+			Prefer:       option.IPVersion,
+		}),
+		option: &option,
+		client: sudokuv2.NewClient(hs, conns),
+	}
+	outbound.dialer = option.NewDialer(outbound.DialOptions())
+
+	dial := func(ctx context.Context) (net.Conn, error) {
+		return outbound.dialer.DialContext(ctx, "tcp", outbound.addr)
+	}
+	outbound.client.ListenPacket = outbound.listenPacket
+	if hm := option.HTTPMaskOptions; hm != nil && !hm.Disable {
+		// UDP goes over the session too, as UDP over TCP; with udp-mode
+		// force, the session goes over HTTP/3. Connections go to the
+		// server whatever the host, which is only the Host and SNI.
+		if hm.Mode != "" || hm.PathRoot != "" || hm.Multiplex != "" {
+			return nil, errors.New("httpmask: mode, path-root and multiplex are for sudoku version 1")
+		}
+		if strings.Contains(hm.Host, "/") {
+			return nil, fmt.Errorf("httpmask: host %q is not a domain or domain:port", hm.Host)
+		}
+		u := &url.URL{Scheme: "http", Host: hm.Host, Path: "/"}
+		if hm.TLS {
+			u.Scheme = "https"
+		}
+		if u.Host == "" {
+			u.Host = addr
+		}
+		if udpMode == "force" && !hm.TLS {
+			return nil, errors.New("httpmask: udp-mode force takes HTTP/3, which needs tls")
+		}
+		tc, err := ca.GetTLSConfig(ca.Option{TLSConfig: &tls.Config{ServerName: u.Hostname()}})
+		if err != nil {
+			return nil, err
+		}
+		if udpMode == "force" {
+			outbound.httpht = httpht.NewH3Dialer(u.String(), option.ServerKey, tc, func(ctx context.Context, _ string) (net.PacketConn, net.Addr, error) {
+				return outbound.listenPacket(ctx)
+			})
+		} else {
+			outbound.httpht = httpht.NewDialer(u.String(), option.ServerKey, tc, func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dial(ctx)
+			})
+		}
+		outbound.client.Dial = func(context.Context) (net.Conn, error) { return outbound.httpht.Dial() }
+	} else {
+		outbound.client.Dial = dial
+		outbound.tcpQUIC = udpMode == "force"
+		outbound.udpQUIC = udpMode != "off"
+	}
+	return outbound, nil
 }

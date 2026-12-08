@@ -25,12 +25,10 @@ var (
 
 func sudokuV2Options() (inbound.SudokuOption, outbound.SudokuOption) {
 	return inbound.SudokuOption{
-			Key:     sudokuV2ServerKey,
-			Version: 2,
-			Users:   []inbound.SudokuUser{{Key: sudokuV2Credential, Alias: "test"}},
+			Key:   sudokuV2ServerKey,
+			Users: []inbound.SudokuUser{{Key: sudokuV2Credential, Alias: "test"}},
 		}, outbound.SudokuOption{
 			Key:       sudokuV2UserKey,
-			Version:   2,
 			ServerKey: sudokuV2ServerPub,
 		}
 }
@@ -78,7 +76,7 @@ func testInboundSudokuV2(t *testing.T, inboundOptions inbound.SudokuOption, outb
 	outboundOptions.DialerForAPI = tunnel.NewDialer()
 	outboundOptions.TunnelForAPI = tunnel
 
-	out, err := outbound.NewSudokuV2(outboundOptions)
+	out, err := outbound.NewSudoku(outboundOptions)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -153,6 +151,14 @@ func TestInboundSudokuV2_UDPForce(t *testing.T) {
 	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
+// TestInboundSudokuV2_LowEntropy runs the session in the low-entropy layout;
+// the server takes either layout without configuration.
+func TestInboundSudokuV2_LowEntropy(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
+	outboundOptions.LowEntropy = true
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
+}
+
 // TestInboundSudokuV2_HTTPMask also checks that host only names the server.
 func TestInboundSudokuV2_HTTPMask(t *testing.T) {
 	inboundOptions, outboundOptions := sudokuV2Options()
@@ -191,7 +197,7 @@ func TestInboundSudokuV2_WrongKey(t *testing.T) {
 	outboundOptions.Port = int(addrPort.Port())
 	outboundOptions.UDPMode = "off"
 	outboundOptions.DialerForAPI = tunnel.NewDialer()
-	out, err := outbound.NewSudokuV2(outboundOptions)
+	out, err := outbound.NewSudoku(outboundOptions)
 	if !assert.NoError(t, err) {
 		return
 	}

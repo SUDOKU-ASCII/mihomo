@@ -1,11 +1,6 @@
 # Sudoku v2
 
-mihomo 内置 sudoku 第二版，即 [tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) 协议。它和 sudoku v1 共用 `type: sudoku`，与 snell 一样用 `version` 字段区分：
-
-| `version` | 协议 |
-|---|---|
-| 不填 / `1` | sudoku v1（原有实现，配置不变） |
-| `2` | sudoku v2 |
+mihomo 内置 sudoku 第二版，即 [tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) 协议。它和 sudoku v1 共用 `type: sudoku`，按独有字段区分：出站写了 `server-key`、入站写了 `users` 就是 v2，否则是 v1。
 
 实现与上游 tsudoku 线上兼容，可以和上游的 tsudoku 客户端或服务端互通。代码位于 `transport/sudoku/v2`（v1 仍在 `transport/sudoku`，两版共用 `transport/sudoku/internal/grid` 里的 288 个数独盘面），其中 `sudoku`、`session`、`mux`、`httpht` 四个子包从上游同步，改动只为兼容 Go 1.20 和 mihomo 的依赖。
 
@@ -26,7 +21,6 @@ mihomo generate sudoku-v2-user      # 每个用户：PrivateKey 填出站 key，
 proxies:
   - name: sudoku-v2
     type: sudoku
-    version: 2
     server: example.com
     port: 443
     key: "<用户私钥>"
@@ -34,6 +28,7 @@ proxies:
     # padding-rate: 0       # 填充率，0-1
     # udp-mode: "on"        # on / off / force
     # conns: 2              # 会话池大小
+    # low-entropy: true     # 低熵布局
     # httpmask:
     #   tls: true
     #   host: "cdn.example.com"
@@ -46,6 +41,7 @@ proxies:
 | `padding-rate` | 填充率，取值 0-1，默认 0。两端可以不同，各自控制自己发出的流量。 |
 | `udp-mode` | `on`（默认）：TCP 走 TCP 会话，UDP 走原生 UDP（QUIC 跑在 sudoku 数据报之上）。`off`：UDP 也在 TCP 会话里传。`force`：TCP 和 UDP 都走原生 UDP。 |
 | `conns` | 会话池大小，默认 2。连接分散在这些会话上，每个会话首次需要时才建立。 |
+| `low-entropy` | `true` 时整个会话（含握手）使用低熵布局：每个字节平均约 3 位为 1，数据面开销仍为 1.25x。服务端无需配置，两种布局都接受。 |
 | `httpmask` | 用 HTTP(S) 承载会话，可以经过 CDN。见下文 [httpmask](#httpmask)。 |
 
 `dialer-proxy`、`interface-name`、`routing-mark`、`ip-version`、`tfo`、`mptcp` 等通用字段都可用：TCP 会话和原生 UDP 都通过 mihomo 的 dialer 建立。
@@ -56,7 +52,6 @@ proxies:
 listeners:
   - name: sudoku-v2-in
     type: sudoku
-    version: 2
     port: 443
     listen: 0.0.0.0
     key: "<服务端私钥>"
@@ -72,7 +67,7 @@ listeners:
 | 字段 | 说明 |
 |---|---|
 | `key` | 服务端私钥。 |
-| `users` | 用户列表，至少一个。`key` 为用户凭据。`alias` 可选，用作入站用户名，可在 `IN-USER` 规则中匹配；默认取 UID 的十六进制。 |
+| `users` | 用户列表，写了它即为 v2，至少一个。`key` 为用户凭据。`alias` 可选，用作入站用户名，可在 `IN-USER` 规则中匹配；默认取 UID 的十六进制。 |
 | `padding-rate` | 服务端发出流量的填充率，0-1。 |
 | `udp-mode` | `on`（默认）：在同一端口监听原生 UDP。`off`：不监听。 |
 | `httpmask` | 写出这一项，同一端口就也接受经 HTTP(S) 承载的会话（例如 CDN 回源）。 |
