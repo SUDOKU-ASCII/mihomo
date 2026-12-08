@@ -7,7 +7,7 @@ mihomo 内置 sudoku 第二版，即 [tsudoku](https://github.com/SUDOKU-ASCII/t
 | v1 | 不写 `server-key` | 不写 `users` |
 | v2 | 写了 `server-key` | 写了 `users` |
 
-也就是说，看到 `server-key` 或 `users`，这一项就是 v2。属于 v2 的其他字段（`padding-rate`、`udp-mode`、`conns`）只写在 v2 里：只写这些而不写 `server-key` / `users` 会直接报错，不会悄悄按 v1 处理。
+也就是说，看到 `server-key` 或 `users`，这一项就是 v2。只有 v2 认的字段（`udp-mode`、`conns`）写在 v1 上会直接报错，不会悄悄忽略；`padding-rate` 两版通用。
 
 三个同名字段在两版里语义不同，写配置时注意：
 
@@ -49,7 +49,7 @@ proxies:
 |---|---|
 | `key` | 用户私钥。 |
 | `server-key` | 服务端公钥；写了这一项即为 v2。 |
-| `padding-rate` | 填充率，取值 0-1，默认 0。两端可以不同，各自控制自己发出的流量。 |
+| `padding-rate` | 填充率，取值 0-1，默认 0，v1 与 v2 通用。每次写入在 0 到该值之间随机取一个填充概率，两端可以不同，各自控制自己发出的流量。 |
 | `udp-mode` | `on`（默认）：TCP 走 TCP 会话，UDP 走原生 UDP（QUIC 跑在 sudoku 数据报之上）。`off`：UDP 也在 TCP 会话里传。`force`：TCP 和 UDP 都走原生 UDP。 |
 | `conns` | 会话池大小，默认 2。连接分散在这些会话上，每个会话首次需要时才建立。 |
 | `table-type` | `prefer_ascii`（默认）为普通布局；`prefer_entropy` 让整个会话（含握手）改用低熵布局，每个字节平均约 3 位为 1，数据面开销仍为 1.25x。服务端无需配置，两种布局都接受。分方向的值属于 v1，这里会报错。 |
@@ -79,7 +79,7 @@ listeners:
 |---|---|
 | `key` | 服务端私钥。 |
 | `users` | 用户列表，写了这一项即为 v2，至少一个。`key` 为用户凭据。`alias` 可选，用作入站用户名，可在 `IN-USER` 规则中匹配；默认取 UID 的十六进制。 |
-| `padding-rate` | 服务端发出流量的填充率，0-1。 |
+| `padding-rate` | 服务端发出流量的填充率，0-1，默认 0，v1 与 v2 通用。 |
 | `udp-mode` | `on`（默认）：在同一端口监听原生 UDP。`off`：不监听。 |
 | `httpmask` | 写出这一项，同一端口就也接受经 HTTP(S) 承载的会话（例如 CDN 回源）。 |
 | `fallback` | 握手失败的连接会连同已收到的字节，原样转发到这里，因此探测者只会看到回落服务。取值为 `host:port` 或 `http(s)` URL。开启 httpmask 时，不属于会话的 HTTP 请求会被反向代理到这里。不填则直接关闭连接。 |
@@ -101,7 +101,7 @@ v2 沿用 v1 的 `httpmask`，但有三点不同：
 | `tls` | 使用 HTTPS。 |
 | `host` | 覆盖 Host 和 SNI，如 `cdn.example.com`。实际仍连 `server:port`。 |
 
-同时设了 `udp-mode: force` 时改用 HTTP/3，需要 `tls: true`。
+`udp-mode` 与 `httpmask` 是两件事，互不要求。`udp-mode: force` 让 TCP 和 UDP 都走原生 UDP/QUIC（QUIC 跑在 sudoku 数据报之上），不开启 `httpmask` 就是这样工作。如果同时开启了 `httpmask`，会话改走 HTTP/3，此时必须设 `tls: true`。
 
 ## 代码与上游同步
 

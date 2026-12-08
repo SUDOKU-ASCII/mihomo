@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,8 +60,7 @@ func testInboundSudokuV2(t *testing.T, inboundOptions inbound.SudokuOption, outb
 		assert.NoError(t, err)
 	}
 
-	err = in.Listen(tunnel)
-	if !assert.NoError(t, err) {
+	if !listenV2(t, in, tunnel) {
 		return
 	}
 	defer in.Close()
@@ -86,6 +86,23 @@ func testInboundSudokuV2(t *testing.T, inboundOptions inbound.SudokuOption, outb
 	testSudokuV2UDP(t, out)
 
 	testSingMux(t, tunnel, out)
+}
+
+// listenV2 listens, retrying while the port just taken for TCP is still
+// held by another test's UDP socket: an inbound serves both on one number.
+func listenV2(t *testing.T, in *inbound.Sudoku, tunnel C.Tunnel) bool {
+	t.Helper()
+	var err error
+	for i := 0; i < 10; i++ {
+		if err = in.Listen(tunnel); err == nil {
+			return true
+		}
+		if !strings.Contains(err.Error(), "address already in use") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return assert.NoError(t, err)
 }
 
 func testSudokuV2UDP(t *testing.T, out C.ProxyAdapter) {
