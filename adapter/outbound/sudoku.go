@@ -69,7 +69,6 @@ type SudokuOption struct {
 	PaddingRate float64 `proxy:"padding-rate,omitempty"` // in [0, 1]
 	UDPMode     string  `proxy:"udp-mode,omitempty"`     // "on" (default), "off" or "force"
 	Conns       int     `proxy:"conns,omitempty"`        // sessions in the pool, default 2
-	LowEntropy  bool    `proxy:"low-entropy,omitempty"`
 }
 
 // SudokuHTTPMaskOptions carries the session over HTTP. Version 1 uses it
@@ -188,8 +187,8 @@ func NewSudoku(option SudokuOption) (*Sudoku, error) {
 	if option.ServerKey != "" {
 		return newSudokuV2(option)
 	}
-	if option.PaddingRate != 0 || option.UDPMode != "" || option.Conns != 0 || option.LowEntropy {
-		return nil, errors.New("padding-rate, udp-mode, conns and low-entropy are for sudoku v2, which takes server-key")
+	if option.PaddingRate != 0 || option.UDPMode != "" || option.Conns != 0 {
+		return nil, errors.New("padding-rate, udp-mode and conns are for sudoku v2, which takes server-key")
 	}
 
 	defaultConf := sudoku.DefaultConfig()
@@ -504,8 +503,12 @@ func newSudokuV2(option SudokuOption) (*Sudoku, error) {
 	if err != nil {
 		return nil, fmt.Errorf("server-key or key: %w", err)
 	}
-	if option.LowEntropy {
+	switch strings.ToLower(strings.TrimSpace(option.TableType)) {
+	case "", "ascii", "prefer_ascii":
+	case "entropy", "prefer_entropy":
 		hs.Layout = codec.LowEntropy
+	default:
+		return nil, fmt.Errorf("table-type %q: sudoku v2 takes prefer_ascii or prefer_entropy", option.TableType)
 	}
 	conns := option.Conns
 	if conns <= 0 {

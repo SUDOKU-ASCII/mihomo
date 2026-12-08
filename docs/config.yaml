@@ -1712,8 +1712,8 @@ proxies: # socks5
     server: server_ip/domain # 1.2.3.4 or domain
     port: 443
     key: "<user_private_key>" # 用户私钥（sudoku-v2-user 的 PrivateKey）
-    server-key: "<server_public_key>" # 服务端公钥（sudoku-v2-keypair 的 PublicKey）。写了它即为 v2
-    # low-entropy: true # 可选：整个会话（含握手）用低熵布局，字节平均约 3 位为 1；服务端无需配置，两种布局都收
+    server-key: "<server_public_key>" # 服务端公钥（sudoku-v2-keypair 的 PublicKey）。写了它即为 v2，没有 version 字段
+    # table-type: prefer_ascii # 可选：prefer_ascii（默认）或 prefer_entropy（整个会话含握手用低熵布局，服务端无需配置）
     # padding-rate: 0 # 可选：填充率，0-1，默认 0
     # udp-mode: "on" # 可选：on（默认，UDP 走原生 UDP/QUIC）、off（UDP 也走 TCP 会话）、force（TCP 与 UDP 都走原生 UDP/QUIC）
     # conns: 2 # 可选：会话池大小，默认 2
