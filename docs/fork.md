@@ -55,4 +55,4 @@
 
 ## 向上游提 PR
 
-`Alpha` 上有两类改动：一类是 tsudoku 功能本身，另一类是本 fork 自用的文件，即 `.github/workflows/fork.yml`、`.github/scripts/` 和 `docs/fork.md`。向上游提 PR 时应去掉后一类。
+`Alpha` 上有两类改动：一类是 tsudoku 功能本身，另一类是本 fork 自用的文件，即 `.github/workflows/fork.yml`、`.github/scripts/`、`docs/fork.md` 和 `docs/sudoku-v2.md`（sudoku 的配置文档在上游仓库里写进 `docs/config.yaml`，不提 PR 之外的文件）。向上游提 PR 时应去掉后一类。
