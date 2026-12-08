@@ -3,16 +3,18 @@ package sudoku
 import (
 	"encoding/binary"
 	"errors"
+
+	"golang.org/x/exp/slices"
 )
 
 // Datagram codec (native UDP). A datagram is whole groups of packed symbols
-// and decodes on its own, whatever was lost or reordered before it. Its
-// first symbol is the selector: a plaintext byte s under the direction's
-// base template, which picks template s of a 256-entry table drawn after it
-// for the rest of the datagram. Like the packed codec's epochs, the base
-// and each table entry are drawn in pairs, so the two directions differ in
-// each. Padding is placed as in the packed codec and
-// ends every datagram on a whole group.
+// in the direction's Layout, and decodes on its own, whatever was lost or
+// reordered before it. Its first symbol is the selector: a plaintext byte s
+// under the direction's base template, which picks template s of a
+// 256-entry table drawn after it for the rest of the datagram. Like the
+// packed codec's epochs, the base and each table entry are drawn in pairs,
+// so the two directions differ in each. Padding is placed as in the packed
+// codec and ends every datagram on a whole group.
 
 var errDatagram = errors.New("sudoku: bad datagram")
 
@@ -23,11 +25,12 @@ type Datagrams struct {
 	byteOf [289]int16  // grid index -> byte, or -1; 288 stands for no grid
 	base   int         // template of the selector
 	sel    [256]int    // selector -> template of the rest
+	layout Layout
 }
 
-// NewDatagrams returns the tables of direction d.
-func NewDatagrams(k Keys, d Dir) *Datagrams {
-	dg := &Datagrams{grid: k.mapping(d, "tsudoku datagram")}
+// NewDatagrams returns the tables of direction d in layout l.
+func NewDatagrams(k Keys, d Dir, l Layout) *Datagrams {
+	dg := &Datagrams{grid: k.mapping(d, "tsudoku datagram"), layout: l}
 	for i := range dg.byteOf {
 		dg.byteOf[i] = -1
 	}
@@ -62,19 +65,22 @@ func (d *Datagrams) NewEncoder(paddingRate float64) *DatagramEncoder {
 
 // Append encodes p as one datagram after dst.
 func (e *DatagramEncoder) Append(dst, p []byte) []byte {
-	d, r, pd := e.d, e.r, e.pd // in locals, so that they stay in registers
+	d, r, pd, l := e.d, e.r, e.pd, e.d.layout // in locals, so that they stay in registers
 	var x uint64
 	r, x = r.next()
 	t := d.sel[byte(x)]
-	proj, grid := &projected[t], &d.grid
+	proj, grid, pads := l.symbols(t), &d.grid, l.nonGrid(t)
 	// Symbols are the selector, the data, the pads due (at most rate x
 	// len(p) + 3) and those that align (at most 3); 8 spare bytes let each
 	// group be stored with one 64-bit write.
 	n := 7 + len(p) + int(int64(len(p))*pd.rate>>16)
 	w := len(dst)
-	dst = grow(dst, (n+3)/4*5+8)
+	dst = slices.Grow(dst, (n+3)/4*5+8)
 	buf := dst[:cap(dst)]
-	acc, m := uint64(projected[d.base][grid[byte(x)]]), 1 // the open group, and its symbols
+	acc, m := uint64(l.symbols(d.base)[grid[byte(x)]]), 1 // the open group, and its symbols
+	// Groups go on the wire as they are, or through base93 when not Dense,
+	// spelled out at each store: a helper would be too big to inline, and
+	// a call per group would cost the Dense layout more than half its speed.
 	for {
 		// The data up to the next pad: into the open group, then whole
 		// groups, then the rest into a new open group.
@@ -85,14 +91,20 @@ func (e *DatagramEncoder) Append(dst, p []byte) []byte {
 		for ; m != 0 && len(q) > 0; q = q[1:] {
 			acc |= uint64(proj[grid[q[0]]]) << (10 * m)
 			if m++; m == 4 {
+				if l != Dense {
+					acc = base93(acc)
+				}
 				binary.LittleEndian.PutUint64(buf[w:], acc)
 				w += 5
 				acc, m = 0, 0
 			}
 		}
 		for ; len(q) >= 4; q = q[4:] {
-			binary.LittleEndian.PutUint64(buf[w:], uint64(proj[grid[q[0]]])|uint64(proj[grid[q[1]]])<<10|
-				uint64(proj[grid[q[2]]])<<20|uint64(proj[grid[q[3]]])<<30)
+			g := groupVia(grid, proj, q)
+			if l != Dense {
+				g = base93(g)
+			}
+			binary.LittleEndian.PutUint64(buf[w:], g)
 			w += 5
 		}
 		for _, b := range q {
@@ -106,13 +118,16 @@ func (e *DatagramEncoder) Append(dst, p []byte) []byte {
 		r, x = r.next()
 		pd = pd.spent(x)
 		var s uint16
-		if i := (x & 0xffffffff) * 768 >> 32; i < 736 {
-			s = nonGrid[t][i]
+		if i := int((x & 0xffffffff) * uint64(len(pads)+32) >> 32); i < len(pads) {
+			s = pads[i]
 		} else {
-			s = proj[grid[256+i-736]]
+			s = proj[grid[256+i-len(pads)]]
 		}
 		acc |= uint64(s) << (10 * m)
 		if m++; m == 4 {
+			if l != Dense {
+				acc = base93(acc)
+			}
 			binary.LittleEndian.PutUint64(buf[w:], acc)
 			w += 5
 			acc, m = 0, 0
@@ -129,24 +144,33 @@ func (d *Datagrams) Decode(dst, src []byte) (int, error) {
 	if len(src) == 0 || len(src)%5 != 0 {
 		return 0, errDatagram
 	}
-	sel := d.byteOf[gridOf[d.base][uint16(src[0])|uint16(src[1]&3)<<8]]
-	if sel < 0 {
+	l, ok := d.layout, true
+	var s0, s1, s2, s3 uint64 // the symbols of a group, in their low 10 bits
+	if l == Dense {
+		x := le40(src)
+		s0, s1, s2, s3 = x, x>>10, x>>20, x>>30
+	} else {
+		s0, s1, s2, s3, ok = ranks(number(src))
+	}
+	sel := d.byteOf[l.grids(d.base)[s0&1023]]
+	if !ok || sel < 0 {
 		return 0, errDatagram
 	}
-	tab, byteOf := &gridOf[d.sel[sel]], &d.byteOf
+	tab, byteOf := l.grids(d.sel[sel]), &d.byteOf
 	// As in PackedDecoder.Decode, padding decodes to -1: write anyway,
-	// advance only on data. The first group starts past the selector.
-	x := uint64(src[1])>>2 | uint64(src[2])<<6 | uint64(src[3])<<14 | uint64(src[4])<<22
+	// advance only on data. The first group goes on past the selector.
 	j := 0
-	for i := 0; i < 3; i++ {
-		v := byteOf[tab[x&1023]]
+	for _, s := range [3]uint64{s1, s2, s3} {
+		v := byteOf[tab[s&1023]]
 		dst[j] = byte(v)
 		j += 1 + int(v>>15)
-		x >>= 10
 	}
+	if l != Dense {
+		return d.decodeLow(dst, src[5:], j, tab)
+	}
+	// Each layout has a loop of its own, as the encoders do.
 	for src = src[5:]; len(src) >= 5; src = src[5:] {
-		x := uint64(src[0]) | uint64(src[1])<<8 | uint64(src[2])<<16 |
-			uint64(src[3])<<24 | uint64(src[4])<<32
+		x := le40(src)
 		o := dst[j : j+4 : j+4]
 		v := byteOf[tab[x&1023]]
 		o[0] = byte(v)
@@ -158,6 +182,32 @@ func (d *Datagrams) Decode(dst, src []byte) (int, error) {
 		o[n&3] = byte(v)
 		n += 1 + int(v>>15)
 		v = byteOf[tab[x>>30&1023]]
+		o[n&3] = byte(v)
+		j += n + 1 + int(v>>15)
+	}
+	return j, nil
+}
+
+// decodeLow is the loop of Decode for LowEntropy groups, from dst[j:] on,
+// under template table tab.
+func (d *Datagrams) decodeLow(dst, src []byte, j int, tab *[1024]uint16) (int, error) {
+	byteOf := &d.byteOf
+	for ; len(src) >= 5; src = src[5:] {
+		s0, s1, s2, s3, ok := ranks(number(src))
+		if !ok {
+			return 0, errDatagram
+		}
+		o := dst[j : j+4 : j+4]
+		v := byteOf[tab[s0&1023]]
+		o[0] = byte(v)
+		n := 1 + int(v>>15)
+		v = byteOf[tab[s1&1023]]
+		o[n&3] = byte(v)
+		n += 1 + int(v>>15)
+		v = byteOf[tab[s2&1023]]
+		o[n&3] = byte(v)
+		n += 1 + int(v>>15)
+		v = byteOf[tab[s3&1023]]
 		o[n&3] = byte(v)
 		j += n + 1 + int(v>>15)
 	}

@@ -1,14 +1,14 @@
-// Package sudoku implements the 4x4 sudoku codecs of tsudoku: the ASCII
-// codec used by the handshake and the packed 5-hint codec used by the data
-// plane. See docs/protocol.md for the normative description.
-package sudoku
+// Package grid enumerates the solved 4x4 sudoku grids that both versions of
+// the sudoku protocol encode bytes as.
+package grid
 
 // A Grid is a solved 4x4 sudoku; cell i (row i/4, column i%4) holds 0..3.
 type Grid [16]uint8
 
-// Grids lists all 288 solved grids in canonical order: depth-first search
-// over cells 0..15, trying values 0..3 in ascending order.
-var Grids = enumerate()
+// All lists all 288 solved grids in canonical order: depth-first search over
+// cells 0..15, trying values 0..3 in ascending order. Both versions put this
+// order on the wire, so it must not change. Read only.
+var All = enumerate()
 
 func enumerate() []Grid {
 	out := make([]Grid, 0, 288)

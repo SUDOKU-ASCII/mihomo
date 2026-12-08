@@ -1,5 +1,5 @@
 # The packages sudoku, session, mux and httpht here follow
 # https://github.com/SUDOKU-ASCII/tsudoku at this commit, rewritten for
 # Go 1.20 and mihomo's modules; .github/scripts/sync-tsudoku.sh updates them.
-commit: da62d5147cb592b46ecf87eef38050e41f1776e5
-tag: v2.0.0-rc04
+commit: 014ef7b2a938fccfe818322df95b7642e02e7de3
+tag: v2.0.0-rc06

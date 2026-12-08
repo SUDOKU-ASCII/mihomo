@@ -12,36 +12,36 @@ import (
 	"github.com/metacubex/mihomo/adapter/outbound"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/listener/inbound"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 
 	"github.com/stretchr/testify/assert"
 )
 
 var (
-	tsudokuServerKey, tsudokuServerPub = session.GenerateKey()
-	tsudokuUserKey, _                  = session.GenerateKey()
-	tsudokuCredential, _               = session.Credential(tsudokuUserKey)
+	sudokuV2ServerKey, sudokuV2ServerPub = session.GenerateKey()
+	sudokuV2UserKey, _                   = session.GenerateKey()
+	sudokuV2Credential, _                = session.Credential(sudokuV2UserKey)
 )
 
-func tsudokuOptions() (inbound.SudokuOption, outbound.SudokuOption) {
+func sudokuV2Options() (inbound.SudokuOption, outbound.SudokuOption) {
 	return inbound.SudokuOption{
-			Key:     tsudokuServerKey,
+			Key:     sudokuV2ServerKey,
 			Version: 2,
-			Users:   []inbound.SudokuUser{{Key: tsudokuCredential, Alias: "test"}},
+			Users:   []inbound.SudokuUser{{Key: sudokuV2Credential, Alias: "test"}},
 		}, outbound.SudokuOption{
-			Key:       tsudokuUserKey,
+			Key:       sudokuV2UserKey,
 			Version:   2,
-			ServerKey: tsudokuServerPub,
+			ServerKey: sudokuV2ServerPub,
 		}
 }
 
-// testInboundTSudoku runs the TCP tests through a version 2 inbound, and
+// testInboundSudokuV2 runs the TCP tests through a version 2 inbound, and
 // a UDP echo: the test tunnel reflects every datagram back to its source.
-func testInboundTSudoku(t *testing.T, inboundOptions inbound.SudokuOption, outboundOptions outbound.SudokuOption) {
+func testInboundSudokuV2(t *testing.T, inboundOptions inbound.SudokuOption, outboundOptions outbound.SudokuOption) {
 	t.Parallel()
 
 	inboundOptions.BaseOption = inbound.BaseOption{
-		NameStr: "tsudoku_inbound",
+		NameStr: "sudoku_v2_inbound",
 		Listen:  "127.0.0.1",
 		Port:    "0",
 	}
@@ -72,25 +72,25 @@ func testInboundTSudoku(t *testing.T, inboundOptions inbound.SudokuOption, outbo
 		return
 	}
 
-	outboundOptions.Name = "tsudoku_outbound"
+	outboundOptions.Name = "sudoku_v2_outbound"
 	outboundOptions.Server = addrPort.Addr().String()
 	outboundOptions.Port = int(addrPort.Port())
 	outboundOptions.DialerForAPI = tunnel.NewDialer()
 	outboundOptions.TunnelForAPI = tunnel
 
-	out, err := outbound.NewTSudoku(outboundOptions)
+	out, err := outbound.NewSudokuV2(outboundOptions)
 	if !assert.NoError(t, err) {
 		return
 	}
 	defer out.Close()
 
 	tunnel.DoTest(t, out)
-	testTSudokuUDP(t, out)
+	testSudokuV2UDP(t, out)
 
 	testSingMux(t, tunnel, out)
 }
 
-func testTSudokuUDP(t *testing.T, out C.ProxyAdapter) {
+func testSudokuV2UDP(t *testing.T, out C.ProxyAdapter) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	target := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 53}
@@ -128,52 +128,53 @@ func testTSudokuUDP(t *testing.T, out C.ProxyAdapter) {
 	}
 }
 
-func TestInboundTSudoku_Basic(t *testing.T) {
-	inboundOptions, outboundOptions := tsudokuOptions()
-	testInboundTSudoku(t, inboundOptions, outboundOptions)
+func TestInboundSudokuV2_Basic(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-func TestInboundTSudoku_Padding(t *testing.T) {
-	inboundOptions, outboundOptions := tsudokuOptions()
+func TestInboundSudokuV2_Padding(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
 	inboundOptions.PaddingRate = 0.2
 	outboundOptions.PaddingRate = 0.3
-	testInboundTSudoku(t, inboundOptions, outboundOptions)
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-func TestInboundTSudoku_UDPOff(t *testing.T) {
-	inboundOptions, outboundOptions := tsudokuOptions()
+func TestInboundSudokuV2_UDPOff(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
 	inboundOptions.UDPMode = "off"
 	outboundOptions.UDPMode = "off"
-	testInboundTSudoku(t, inboundOptions, outboundOptions)
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-func TestInboundTSudoku_UDPForce(t *testing.T) {
-	inboundOptions, outboundOptions := tsudokuOptions()
+func TestInboundSudokuV2_UDPForce(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
 	outboundOptions.UDPMode = "force"
-	testInboundTSudoku(t, inboundOptions, outboundOptions)
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-func TestInboundTSudoku_HTTPHT(t *testing.T) {
-	inboundOptions, outboundOptions := tsudokuOptions()
-	inboundOptions.HTTPHT = &inbound.SudokuHTTPHTOptions{Enable: true}
-	outboundOptions.HTTPHT = &outbound.SudokuHTTPHTOptions{Enable: true}
-	testInboundTSudoku(t, inboundOptions, outboundOptions)
+// TestInboundSudokuV2_HTTPMask also checks that host only names the server.
+func TestInboundSudokuV2_HTTPMask(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
+	inboundOptions.HTTPMaskOptions = &inbound.SudokuHTTPMaskOptions{}
+	outboundOptions.HTTPMaskOptions = &outbound.SudokuHTTPMaskOptions{Host: "example.com"}
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-func TestInboundTSudoku_Fallback(t *testing.T) {
-	inboundOptions, outboundOptions := tsudokuOptions()
+func TestInboundSudokuV2_Fallback(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
 	inboundOptions.Fallback = "127.0.0.1:80"
-	inboundOptions.HTTPHT = &inbound.SudokuHTTPHTOptions{Enable: true}
-	testInboundTSudoku(t, inboundOptions, outboundOptions)
+	inboundOptions.HTTPMaskOptions = &inbound.SudokuHTTPMaskOptions{}
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-// TestInboundTSudoku_WrongKey checks that a client with an unknown key
+// TestInboundSudokuV2_WrongKey checks that a client with an unknown key
 // gets nowhere.
-func TestInboundTSudoku_WrongKey(t *testing.T) {
+func TestInboundSudokuV2_WrongKey(t *testing.T) {
 	t.Parallel()
-	inboundOptions, outboundOptions := tsudokuOptions()
+	inboundOptions, outboundOptions := sudokuV2Options()
 	outboundOptions.Key, _ = session.GenerateKey()
-	inboundOptions.BaseOption = inbound.BaseOption{NameStr: "tsudoku_inbound", Listen: "127.0.0.1", Port: "0"}
+	inboundOptions.BaseOption = inbound.BaseOption{NameStr: "sudoku_v2_inbound", Listen: "127.0.0.1", Port: "0"}
 	in, err := inbound.NewSudoku(&inboundOptions)
 	if !assert.NoError(t, err) {
 		return
@@ -185,12 +186,12 @@ func TestInboundTSudoku_WrongKey(t *testing.T) {
 	}
 	defer in.Close()
 	addrPort, _ := netip.ParseAddrPort(in.Address())
-	outboundOptions.Name = "tsudoku_outbound"
+	outboundOptions.Name = "sudoku_v2_outbound"
 	outboundOptions.Server = addrPort.Addr().String()
 	outboundOptions.Port = int(addrPort.Port())
 	outboundOptions.UDPMode = "off"
 	outboundOptions.DialerForAPI = tunnel.NewDialer()
-	out, err := outbound.NewTSudoku(outboundOptions)
+	out, err := outbound.NewSudokuV2(outboundOptions)
 	if !assert.NoError(t, err) {
 		return
 	}

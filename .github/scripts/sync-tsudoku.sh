@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # sync-tsudoku.sh [REF]
 #
-# Brings transport/tsudoku/{sudoku,session,mux,httpht} up to REF of the
-# upstream tsudoku repository (default: its default branch; "latest-tag":
-# its highest version tag, a release candidate below its release). Each file is merged three ways: the upstream
-# file at the recorded commit is the base, ours keeps the local changes for
-# Go 1.20 and mihomo, and upstream at REF brings the new changes. Both
-# upstream versions get the same mechanical rewrites first (import paths,
-# modules), so that only real upstream changes reach the merge.
+# Brings transport/sudoku/v2/{sudoku,session,mux,httpht} up to REF of the
+# upstream tsudoku repository, sudoku v2 (default: its default branch;
+# "latest-tag": its highest version tag, a release candidate below its
+# release). Each file is merged three ways: the upstream file at the recorded
+# commit is the base, ours keeps the local changes for Go 1.20 and
+# mihomo, and upstream at REF brings the new changes. Both upstream
+# versions get the same mechanical rewrites first (import paths, modules,
+# Go 1.21+ syntax), so that only real upstream changes reach the merge.
 #
 # Exits 0 when up to date or merged (the tree is changed, not committed),
 # 1 on conflicts or errors, leaving the tree as it was. TSUDOKU_TOKEN, if
@@ -15,7 +16,7 @@
 set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)
-DEST=transport/tsudoku
+DEST=transport/sudoku/v2
 PKGS=(sudoku session mux httpht)
 REPO=${TSUDOKU_REPO:-https://github.com/SUDOKU-ASCII/tsudoku.git}
 REF=${1:-HEAD}
@@ -44,7 +45,7 @@ echo "tsudoku: $BASE -> $NEW ($REF)"
 # rewrite applies to an upstream tree what every synced file needs.
 rewrite() {
 	find "$1" -name '*.go' -print0 | xargs -0 perl -pi -e '
-		s#github.com/SUDOKU-ASCII/tsudoku/#github.com/metacubex/mihomo/transport/tsudoku/#g;
+		s#github.com/SUDOKU-ASCII/tsudoku/#github.com/metacubex/mihomo/transport/sudoku/v2/#g;
 		s#github.com/sagernet/quic-go#github.com/metacubex/quic-go#g;
 		s#^(\t)"math/rand/v2"$#$1rand "github.com/metacubex/randv2"#;
 		s#^(\t\w+ )"math/rand/v2"$#$1"github.com/metacubex/randv2"#;
@@ -53,6 +54,13 @@ rewrite() {
 		s#^(\t(?:\w+ )?)"crypto/tls"$#$1"github.com/metacubex/tls"#;
 		s#^(\t(?:\w+ )?)"crypto/sha3"$#$1"golang.org/x/crypto/sha3"#;
 		s#sha3\.NewSHAKE256\(\)#sha3.NewShake256()#g;
+		s#^(\s*for (\w+) := )range (\d+) \{#${1}0; $2 < $3; $2++ {#;
+		s#^(\s*for range )(\d+) \{#${1}make([]struct{}, $2) {#;
+	'
+	# Go 1.21's "slices" is golang.org/x/exp/slices, imported apart from the
+	# standard library.
+	find "$1" -name '*.go' -print0 | xargs -0 perl -0pi -e '
+		s#^\t"slices"\n((?:\t[^\n]*\n|\n)*?)\)#$1\n\t"golang.org/x/exp/slices"\n)#m;
 	'
 }
 

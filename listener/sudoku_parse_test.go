@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/metacubex/mihomo/listener/inbound"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -16,8 +16,8 @@ func TestParseSudokuVersion(t *testing.T) {
 	l, err := ParseListener(map[string]any{
 		"name": "v2", "type": "sudoku", "port": 0, "listen": "127.0.0.1",
 		"version": 2, "key": priv, "padding-rate": 0.1, "udp-mode": "off",
-		"users":  []any{map[string]any{"key": cred, "alias": "alice"}},
-		"httpht": map[string]any{"enable": true},
+		"users":    []any{map[string]any{"key": cred, "alias": "alice"}},
+		"httpmask": map[string]any{},
 	})
 	if !assert.NoError(t, err) {
 		return
@@ -26,7 +26,7 @@ func TestParseSudokuVersion(t *testing.T) {
 	assert.Equal(t, 2, o.Version)
 	assert.Equal(t, 0.1, o.PaddingRate)
 	assert.Equal(t, []inbound.SudokuUser{{Key: cred, Alias: "alice"}}, o.Users)
-	assert.True(t, o.HTTPHT.Enable)
+	assert.NotNil(t, o.HTTPMaskOptions)
 
 	_, err = ParseListener(map[string]any{
 		"name": "v2", "type": "sudoku", "port": 0, "version": 2, "key": priv,

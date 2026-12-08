@@ -15,30 +15,30 @@ import (
 	"github.com/metacubex/mihomo/listener/sing"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/tsudoku"
-	"github.com/metacubex/mihomo/transport/tsudoku/httpht"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	sudokuv2 "github.com/metacubex/mihomo/transport/sudoku/v2"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/httpht"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 
 	"github.com/metacubex/http"
 )
 
-// TListener serves sudoku version 2, tsudoku: sessions on TCP, httpht on
+// ListenerV2 serves sudoku version 2: sessions on TCP, httpmask on
 // the same port if enabled, and native UDP on the same port unless off.
-type TListener struct {
+type ListenerV2 struct {
 	listener net.Listener
 	packet   net.PacketConn
 	httpht   *httpht.Server
-	server   *tsudoku.Server
+	server   *sudokuv2.Server
 	addr     string
 }
 
 // RawAddress implements C.Listener
-func (l *TListener) RawAddress() string {
+func (l *ListenerV2) RawAddress() string {
 	return l.addr
 }
 
 // Address implements C.Listener
-func (l *TListener) Address() string {
+func (l *ListenerV2) Address() string {
 	if l.listener == nil {
 		return ""
 	}
@@ -46,7 +46,7 @@ func (l *TListener) Address() string {
 }
 
 // Close implements C.Listener
-func (l *TListener) Close() error {
+func (l *ListenerV2) Close() error {
 	var errs []error
 	if l.listener != nil {
 		errs = append(errs, l.listener.Close())
@@ -61,7 +61,7 @@ func (l *TListener) Close() error {
 	return errors.Join(errs...)
 }
 
-func NewTSudoku(config LC.SudokuServer, lc C.InboundListenConfig, tunnel C.Tunnel, additions ...inbound.Addition) (*TListener, error) {
+func NewV2(config LC.SudokuServer, lc C.InboundListenConfig, tunnel C.Tunnel, additions ...inbound.Addition) (*ListenerV2, error) {
 	if len(additions) == 0 {
 		additions = []inbound.Addition{
 			inbound.WithInName("DEFAULT-SUDOKU"),
@@ -87,11 +87,11 @@ func NewTSudoku(config LC.SudokuServer, lc C.InboundListenConfig, tunnel C.Tunne
 		return nil, err
 	}
 
-	users := make([]tsudoku.User, len(config.Users))
+	users := make([]sudokuv2.User, len(config.Users))
 	for i, u := range config.Users {
-		users[i] = tsudoku.User{Credential: u.Key, Name: u.Alias}
+		users[i] = sudokuv2.User{Credential: u.Key, Name: u.Alias}
 	}
-	srv, err := tsudoku.NewServer(config.Key, users, config.PaddingRate)
+	srv, err := sudokuv2.NewServer(config.Key, users, config.PaddingRate)
 	if err != nil {
 		return nil, err
 	}
@@ -101,18 +101,18 @@ func NewTSudoku(config LC.SudokuServer, lc C.InboundListenConfig, tunnel C.Tunne
 	srv.HandleTCP = func(conn net.Conn, addr socks5.Addr, user string) {
 		h.HandleSocket(addr, conn, withUser(user)...)
 	}
-	srv.HandleUDP = func(d tsudoku.Datagrams, user string) {
+	srv.HandleUDP = func(d sudokuv2.Datagrams, user string) {
 		handleDatagrams(d, tunnel, withUser(user)...)
 	}
 	var web http.Handler
 	if config.Fallback != "" {
-		addr, err := tsudoku.FallbackAddress(config.Fallback)
+		addr, err := sudokuv2.FallbackAddress(config.Fallback)
 		if err != nil {
 			return nil, err
 		}
 		srv.Fallback = func() (net.Conn, error) { return inner.HandleTcp(tunnel, addr, "") }
-		if config.HTTPHT {
-			if web, err = tsudoku.FallbackHandler(config.Fallback, srv.Fallback); err != nil {
+		if !config.DisableHTTPMask {
+			if web, err = sudokuv2.FallbackHandler(config.Fallback, srv.Fallback); err != nil {
 				return nil, err
 			}
 		}
@@ -122,8 +122,8 @@ func NewTSudoku(config LC.SudokuServer, lc C.InboundListenConfig, tunnel C.Tunne
 	if err != nil {
 		return nil, err
 	}
-	sl := &TListener{listener: l, server: srv, addr: config.Listen}
-	if config.HTTPHT {
+	sl := &ListenerV2{listener: l, server: srv, addr: config.Listen}
+	if !config.DisableHTTPMask {
 		pub, err := session.PublicKey(config.Key)
 		if err != nil {
 			_ = l.Close()
@@ -152,7 +152,7 @@ func NewTSudoku(config LC.SudokuServer, lc C.InboundListenConfig, tunnel C.Tunne
 
 // handleDatagrams hands the datagrams of an association to the tunnel
 // until it fails.
-func handleDatagrams(d tsudoku.Datagrams, tunnel C.Tunnel, additions ...inbound.Addition) {
+func handleDatagrams(d sudokuv2.Datagrams, tunnel C.Tunnel, additions ...inbound.Addition) {
 	defer d.Close()
 	var rAddr net.Addr = &net.UDPAddr{}
 	if r, ok := d.(interface{ RemoteAddr() net.Addr }); ok {
@@ -170,29 +170,29 @@ func handleDatagrams(d tsudoku.Datagrams, tunnel C.Tunnel, additions ...inbound.
 		}
 		payload := pool.Get(len(msg) - len(target)) // msg is reused by the next read
 		copy(payload, msg[len(target):])
-		tunnel.HandleUDPPacket(inbound.NewPacket(target, &tPacket{payload: payload, d: d, rAddr: rAddr}, C.SUDOKU, additions...))
+		tunnel.HandleUDPPacket(inbound.NewPacket(target, &packetV2{payload: payload, d: d, rAddr: rAddr}, C.SUDOKU, additions...))
 	}
 }
 
-type tPacket struct {
+type packetV2 struct {
 	payload []byte
-	d       tsudoku.Datagrams
+	d       sudokuv2.Datagrams
 	rAddr   net.Addr
 }
 
-func (p *tPacket) Data() []byte {
+func (p *packetV2) Data() []byte {
 	return p.payload
 }
 
-func (p *tPacket) WriteBack(b []byte, addr net.Addr) (int, error) {
-	return tsudoku.NewPacketConn(p.d).WriteTo(b, addr)
+func (p *packetV2) WriteBack(b []byte, addr net.Addr) (int, error) {
+	return sudokuv2.NewPacketConn(p.d).WriteTo(b, addr)
 }
 
-func (p *tPacket) Drop() {
+func (p *packetV2) Drop() {
 	_ = pool.Put(p.payload)
 	p.payload = nil
 }
 
-func (p *tPacket) LocalAddr() net.Addr {
+func (p *packetV2) LocalAddr() net.Addr {
 	return p.rAddr
 }

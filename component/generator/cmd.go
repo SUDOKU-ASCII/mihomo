@@ -7,7 +7,7 @@ import (
 
 	"github.com/metacubex/mihomo/component/ech"
 	"github.com/metacubex/mihomo/transport/sudoku"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 	"github.com/metacubex/mihomo/transport/vless/encryption"
 
 	"github.com/gofrs/uuid/v5"
@@ -15,7 +15,7 @@ import (
 
 func Main(args []string) {
 	if len(args) < 1 {
-		panic("Using: generate uuid/ss-password/reality-keypair/wg-keypair/ech-keypair/vless-mlkem768/vless-x25519/sudoku-keypair/tsudoku-keypair/tsudoku-user")
+		panic("Using: generate uuid/ss-password/reality-keypair/wg-keypair/ech-keypair/vless-mlkem768/vless-x25519/sudoku-keypair/sudoku-v2-keypair/sudoku-v2-user")
 	}
 	switch args[0] {
 	case "uuid":
@@ -103,8 +103,7 @@ func Main(args []string) {
 		// Output: Available Private Key for client, Master Public Key for server
 		fmt.Println("PrivateKey: " + privateKey)
 		fmt.Println("PublicKey: " + publicKey)
-	case "tsudoku-keypair":
-		// sudoku version 2: the server's key pair
+	case "sudoku-v2-keypair":
 		privateKey, publicKey := session.GenerateKey()
 		fmt.Println("PrivateKey: " + privateKey)
 		fmt.Println("PublicKey: " + publicKey)
@@ -113,8 +112,8 @@ func Main(args []string) {
 		fmt.Println("-----------------------")
 		fmt.Printf("[Server] key: \"%s\"\n", privateKey)
 		fmt.Printf("[Client] server-key: \"%s\"\n", publicKey)
-	case "tsudoku-user":
-		// sudoku version 2: a user's private key, and its credential for the server
+	case "sudoku-v2-user":
+		// a user's private key, and its credential for the server
 		privateKey, _ := session.GenerateKey()
 		credential, err := session.Credential(privateKey)
 		if err != nil {

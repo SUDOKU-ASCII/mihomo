@@ -1,4 +1,4 @@
-package tsudoku
+package sudoku
 
 import (
 	"errors"
@@ -7,10 +7,10 @@ import (
 
 	"github.com/metacubex/mihomo/common/pool"
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/tsudoku/mux"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/mux"
 )
 
-var errDeadline = errors.New("tsudoku: deadline not supported")
+var errDeadline = errors.New("sudoku: deadline not supported")
 
 // PacketConn presents an association as a net.PacketConn whose addresses
 // are the targets of the datagrams.
