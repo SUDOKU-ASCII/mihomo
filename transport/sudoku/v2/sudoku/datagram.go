@@ -3,6 +3,8 @@ package sudoku
 import (
 	"encoding/binary"
 	"errors"
+
+	"golang.org/x/exp/slices"
 )
 
 // Datagram codec (native UDP). A datagram is whole groups of packed symbols
@@ -73,7 +75,7 @@ func (e *DatagramEncoder) Append(dst, p []byte) []byte {
 	// group be stored with one 64-bit write.
 	n := 7 + len(p) + int(int64(len(p))*pd.rate>>16)
 	w := len(dst)
-	dst = grow(dst, (n+3)/4*5+8)
+	dst = slices.Grow(dst, (n+3)/4*5+8)
 	buf := dst[:cap(dst)]
 	acc, m := uint64(l.symbols(d.base)[grid[byte(x)]]), 1 // the open group, and its symbols
 	// Groups go on the wire as they are, or through base93 when not Dense,

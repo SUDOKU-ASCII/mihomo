@@ -1,9 +1,9 @@
-// Package tsudoku carries TCP connections and UDP associations over tsudoku
-// (sudoku v2) sessions, https://github.com/SUDOKU-ASCII/tsudoku.
+// Package sudoku carries TCP connections and UDP associations over sudoku v2
+// sessions, the protocol of https://github.com/SUDOKU-ASCII/tsudoku.
 //
 // Addresses use the SOCKS5 encoding: a stream's open carries one, and every
 // datagram of an association starts with one.
-package tsudoku
+package sudoku
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/metacubex/mihomo/transport/tsudoku/mux"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/mux"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 )
 
 // Datagrams is one UDP association, carried by a mux datagram stream or a
@@ -24,7 +24,7 @@ type Datagrams interface {
 	Close() error
 }
 
-var errClosed = errors.New("tsudoku: client closed")
+var errClosed = errors.New("sudoku: client closed")
 
 // Client spreads streams over a small pool of sessions, each dialed when
 // first needed, and keeps one QUIC connection for native UDP.

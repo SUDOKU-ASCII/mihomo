@@ -48,22 +48,17 @@ type SudokuOption struct {
 	CustomTable        string                 `proxy:"custom-table,omitempty"`  // optional custom byte layout, e.g. xpxvvpvv
 	CustomTables       []string               `proxy:"custom-tables,omitempty"` // optional table rotation patterns, overrides custom-table when non-empty
 
-	// Version 2 is tsudoku: key is then the user's private key.
-	Version     int                  `proxy:"version,omitempty"`
-	ServerKey   string               `proxy:"server-key,omitempty"`   // v2: the server's public key
-	PaddingRate float64              `proxy:"padding-rate,omitempty"` // v2: in [0, 1]
-	UDPMode     string               `proxy:"udp-mode,omitempty"`     // v2: "on" (default), "off" or "force"
-	Conns       int                  `proxy:"conns,omitempty"`        // v2: sessions in the pool, default 2
-	HTTPHT      *SudokuHTTPHTOptions `proxy:"httpht,omitempty"`       // v2
+	// Version 2: key is then the user's private key.
+	Version     int     `proxy:"version,omitempty"`
+	ServerKey   string  `proxy:"server-key,omitempty"`   // v2: the server's public key
+	PaddingRate float64 `proxy:"padding-rate,omitempty"` // v2: in [0, 1]
+	UDPMode     string  `proxy:"udp-mode,omitempty"`     // v2: "on" (default), "off" or "force"
+	Conns       int     `proxy:"conns,omitempty"`        // v2: sessions in the pool, default 2
 }
 
-type SudokuHTTPHTOptions struct {
-	Enable         bool   `proxy:"enable,omitempty"`
-	Host           string `proxy:"host,omitempty"` // URL prefix; default http://server:port
-	SkipCertVerify bool   `proxy:"skip-cert-verify,omitempty"`
-	Fingerprint    string `proxy:"fingerprint,omitempty"`
-}
-
+// SudokuHTTPMaskOptions carries the session over HTTP. Version 1 uses it
+// unless disabled; version 2 only when it is given and not disabled, and
+// takes disable, tls and host only.
 type SudokuHTTPMaskOptions struct {
 	Disable   bool   `proxy:"disable,omitempty"`
 	Mode      string `proxy:"mode,omitempty"`

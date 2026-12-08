@@ -1,4 +1,4 @@
-package tsudoku
+package sudoku
 
 import (
 	"bytes"
@@ -25,7 +25,7 @@ const (
 	maxProbe   = 16 << 10
 )
 
-var errProbe = errors.New("tsudoku: handshake too long")
+var errProbe = errors.New("sudoku: handshake too long")
 
 var quiet = log.New(io.Discard, "", 0)
 

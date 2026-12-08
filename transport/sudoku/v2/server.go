@@ -1,4 +1,4 @@
-package tsudoku
+package sudoku
 
 import (
 	"bytes"
@@ -13,8 +13,8 @@ import (
 
 	N "github.com/metacubex/mihomo/common/net"
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/tsudoku/mux"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/mux"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 
 	"github.com/metacubex/http"
 	"github.com/metacubex/http/httputil"
@@ -152,7 +152,7 @@ func (s *Server) fallback(c net.Conn, sent []byte) {
 	N.Relay(c, t)
 }
 
-var errFallback = errors.New("tsudoku: fallback must be host:port or an http(s) URL")
+var errFallback = errors.New("sudoku: fallback must be host:port or an http(s) URL")
 
 // FallbackHandler returns a reverse proxy to fallback, host:port or an
 // http(s) URL, for HTTP requests that are not httpht's: https if the port

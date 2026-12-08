@@ -28,12 +28,11 @@ type SudokuOption struct {
 	Fallback               string                 `inbound:"fallback,omitempty"`
 	HTTPMaskOptions        *SudokuHTTPMaskOptions `inbound:"httpmask,omitempty"`
 
-	// Version 2 is tsudoku: key is then the server's private key.
-	Version     int                  `inbound:"version,omitempty"`
-	Users       []SudokuUser         `inbound:"users,omitempty"`        // v2
-	PaddingRate float64              `inbound:"padding-rate,omitempty"` // v2: in [0, 1]
-	UDPMode     string               `inbound:"udp-mode,omitempty"`     // v2: native UDP, "on" (default) or "off"
-	HTTPHT      *SudokuHTTPHTOptions `inbound:"httpht,omitempty"`       // v2
+	// Version 2: key is then the server's private key.
+	Version     int          `inbound:"version,omitempty"`
+	Users       []SudokuUser `inbound:"users,omitempty"`        // v2
+	PaddingRate float64      `inbound:"padding-rate,omitempty"` // v2: in [0, 1]
+	UDPMode     string       `inbound:"udp-mode,omitempty"`     // v2: native UDP, "on" (default) or "off"
 
 	// mihomo private extension (not the part of standard Sudoku protocol)
 	MuxOption MuxOption `inbound:"mux-option,omitempty"`
@@ -44,10 +43,9 @@ type SudokuUser struct {
 	Alias string `inbound:"alias,omitempty"`
 }
 
-type SudokuHTTPHTOptions struct {
-	Enable bool `inbound:"enable,omitempty"`
-}
-
+// SudokuHTTPMaskOptions serves sessions over HTTP too. Version 1 does unless
+// disabled; version 2 only when it is given and not disabled, and takes
+// disable only.
 type SudokuHTTPMaskOptions struct {
 	Disable  bool   `inbound:"disable,omitempty"`
 	Mode     string `inbound:"mode,omitempty"`
@@ -107,7 +105,11 @@ func NewSudoku(options *SudokuOption) (*Sudoku, error) {
 		serverConf.Version = 2
 		serverConf.PaddingRate = options.PaddingRate
 		serverConf.UDPMode = options.UDPMode
-		serverConf.HTTPHT = options.HTTPHT != nil && options.HTTPHT.Enable
+		hm := options.HTTPMaskOptions
+		if hm != nil && (hm.Mode != "" || hm.PathRoot != "") {
+			return nil, fmt.Errorf("sudoku inbound httpmask: mode and path-root are for version 1")
+		}
+		serverConf.DisableHTTPMask = hm == nil || hm.Disable
 		for _, u := range options.Users {
 			serverConf.Users = append(serverConf.Users, LC.SudokuUser{Key: u.Key, Alias: u.Alias})
 		}
@@ -154,7 +156,7 @@ func (s *Sudoku) Listen(tunnel C.Tunnel) error {
 		var l C.Listener
 		var err error
 		if conf.Version == 2 {
-			l, err = sudoku.NewTSudoku(conf, lc, tunnel, s.Additions()...)
+			l, err = sudoku.NewV2(conf, lc, tunnel, s.Additions()...)
 		} else {
 			l, err = sudoku.New(conf, lc, tunnel, s.Additions()...)
 		}

@@ -3,7 +3,7 @@ name: Fork
 # The fork's automation: nothing here needs a hand but fixing bugs.
 #
 # alpha: daily, merge upstream mihomo Alpha into Alpha, then tsudoku's
-#   latest release into transport/tsudoku, and test sudoku. A merge
+#   latest release into transport/sudoku/v2, and test sudoku. A merge
 #   conflict, or a tsudoku update that fails the tests, is not pushed but
 #   reported as an issue; Alpha otherwise stays a branch to open a PR upstream from.
 # release: when upstream mihomo has a new latest release, or Alpha a new
@@ -112,10 +112,10 @@ jobs:
             .github/scripts/report.sh "Alpha: tsudoku sync failed" body.md
             exit 0
           fi
-          git add -A transport/tsudoku
+          git add -A transport/sudoku/v2
           git diff --cached --quiet && exit 0
-          git commit -m "tsudoku: sync upstream $(sed -n 's/^tag: //p' transport/tsudoku/UPSTREAM)" \
-            -m "commit $(sed -n 's/^commit: //p' transport/tsudoku/UPSTREAM)"
+          git commit -m "tsudoku: sync upstream $(sed -n 's/^tag: //p' transport/sudoku/v2/UPSTREAM)" \
+            -m "commit $(sed -n 's/^commit: //p' transport/sudoku/v2/UPSTREAM)"
           if ! .github/scripts/test-sudoku.sh quick summary.md; then
             cp summary.md body.md
             .github/scripts/report.sh "Alpha: sudoku tests fail with upstream tsudoku" body.md
@@ -150,7 +150,7 @@ jobs:
         id: check
         run: |
           upstream=$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)
-          tsudoku=$(git show origin/Alpha:transport/tsudoku/UPSTREAM | sed -n 's/^tag: v//p')
+          tsudoku=$(git show origin/Alpha:transport/sudoku/v2/UPSTREAM | sed -n 's/^tag: v//p')
           tag="$upstream-tsudoku${tsudoku:+-$tsudoku}"
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           echo "tsudoku=$tsudoku" >> "$GITHUB_OUTPUT"
@@ -195,7 +195,7 @@ jobs:
             parents=(-p "$stable" "${parents[@]}")
           fi
           commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" \
-            -m "Release $TAG: mihomo $UP with tsudoku $(sed -n 's/^tag: //p' transport/tsudoku/UPSTREAM)" -m "Fork changes from Alpha $(git rev-parse --short origin/Alpha).")
+            -m "Release $TAG: mihomo $UP with tsudoku $(sed -n 's/^tag: //p' transport/sudoku/v2/UPSTREAM)" -m "Fork changes from Alpha $(git rev-parse --short origin/Alpha).")
           git reset -q --hard "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Test
@@ -296,7 +296,7 @@ jobs:
         run: |
           cd dist && sha256sum * > SHA256SUMS && cd ..
           {
-            echo "mihomo [$UP](https://github.com/$UPSTREAM_REPO/releases/tag/$UP) with sudoku v2 ([tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) $TS), see [docs/tsudoku.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/tsudoku.md)."
+            echo "mihomo [$UP](https://github.com/$UPSTREAM_REPO/releases/tag/$UP) with sudoku v2 ([tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) $TS), see [docs/sudoku-v2.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/sudoku-v2.md)."
             echo
             cat tests/summary.md 2>/dev/null || true
           } > notes.md

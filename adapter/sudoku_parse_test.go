@@ -6,7 +6,7 @@ import (
 
 	"github.com/metacubex/mihomo/adapter/outbound"
 	C "github.com/metacubex/mihomo/constant"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -17,10 +17,10 @@ func TestParseSudokuVersion(t *testing.T) {
 	proxy, err := ParseProxy(map[string]any{
 		"name": "v2", "type": "sudoku", "server": "127.0.0.1", "port": 443,
 		"version": 2, "key": priv, "server-key": pub, "padding-rate": 0.1, "udp-mode": "force",
-		"httpht": map[string]any{"enable": false},
+		"httpmask": map[string]any{"disable": true},
 	})
 	if assert.NoError(t, err) {
-		_, ok := unwrap(proxy.Adapter()).(*outbound.TSudoku)
+		_, ok := unwrap(proxy.Adapter()).(*outbound.SudokuV2)
 		assert.True(t, ok)
 		proxy.Close()
 	}
@@ -32,6 +32,14 @@ func TestParseSudokuVersion(t *testing.T) {
 		_, ok := unwrap(proxy.Adapter()).(*outbound.Sudoku)
 		assert.True(t, ok)
 		proxy.Close()
+	}
+
+	for _, hm := range []map[string]any{{"mode": "stream"}, {"path-root": "p"}, {"multiplex": "on"}, {"host": "https://example.com"}, {"tls": false}} {
+		_, err = ParseProxy(map[string]any{
+			"name": "v2", "type": "sudoku", "server": "127.0.0.1", "port": 443,
+			"version": 2, "key": priv, "server-key": pub, "udp-mode": "force", "httpmask": hm,
+		})
+		assert.Error(t, err, "httpmask %v", hm)
 	}
 
 	_, err = ParseProxy(map[string]any{

@@ -1,4 +1,4 @@
-package httpht
+package sudoku
 
 // min and max stand in for the Go 1.21 builtins.
 

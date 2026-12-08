@@ -1,4 +1,4 @@
-package tsudoku
+package sudoku
 
 import (
 	"bufio"
@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/tsudoku/mux"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/mux"
 	"github.com/metacubex/mihomo/transport/tuic/common"
 
 	"github.com/metacubex/quic-go"
@@ -55,8 +55,8 @@ func useBBR(qc *quic.Conn) {
 }
 
 var (
-	errCert    = errors.New("tsudoku: QUIC certificate does not match the session")
-	errMessage = errors.New("tsudoku: datagram message too long")
+	errCert    = errors.New("sudoku: QUIC certificate does not match the session")
+	errMessage = errors.New("sudoku: datagram message too long")
 )
 
 // The QUIC server of a session presents a self-signed certificate for the

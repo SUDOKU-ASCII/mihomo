@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/metacubex/mihomo/transport/tsudoku/sudoku"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/sudoku"
 )
 
 // Handshake (docs/protocol.md, "Handshake"). Both messages travel ASCII

@@ -7,29 +7,30 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/metacubex/mihomo/component/ca"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/tsudoku"
-	"github.com/metacubex/mihomo/transport/tsudoku/httpht"
-	"github.com/metacubex/mihomo/transport/tsudoku/session"
+	sudokuv2 "github.com/metacubex/mihomo/transport/sudoku/v2"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/httpht"
+	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
 
 	"github.com/metacubex/tls"
 )
 
-// TSudoku is sudoku version 2, tsudoku.
-type TSudoku struct {
+// SudokuV2 is a sudoku version 2 outbound.
+type SudokuV2 struct {
 	*Base
 	option  *SudokuOption
-	client  *tsudoku.Client
+	client  *sudokuv2.Client
 	httpht  *httpht.Dialer
 	tcpQUIC bool // TCP over native UDP
 	udpQUIC bool // UDP over native UDP
 }
 
 // DialContext implements C.ProxyAdapter
-func (t *TSudoku) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
+func (t *SudokuV2) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
 	addr := socks5.ParseAddr(metadata.RemoteAddress())
 	if addr == nil {
 		return nil, fmt.Errorf("invalid target address %s", metadata.RemoteAddress())
@@ -47,11 +48,11 @@ func (t *TSudoku) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Co
 }
 
 // ListenPacketContext implements C.ProxyAdapter
-func (t *TSudoku) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (_ C.PacketConn, err error) {
+func (t *SudokuV2) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (_ C.PacketConn, err error) {
 	if err = t.ResolveUDP(ctx, metadata); err != nil {
 		return nil, err
 	}
-	var d tsudoku.Datagrams
+	var d sudokuv2.Datagrams
 	if t.udpQUIC {
 		d, err = t.client.ListenQUICUDP(ctx)
 	} else {
@@ -60,23 +61,23 @@ func (t *TSudoku) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
 	if err != nil {
 		return nil, fmt.Errorf("%s connect error: %w", t.addr, err)
 	}
-	return NewPacketConn(tsudoku.NewPacketConn(d), t), nil
+	return NewPacketConn(sudokuv2.NewPacketConn(d), t), nil
 }
 
 // SupportUOT implements C.ProxyAdapter
-func (t *TSudoku) SupportUOT() bool {
+func (t *SudokuV2) SupportUOT() bool {
 	return true
 }
 
 // ProxyInfo implements C.ProxyAdapter
-func (t *TSudoku) ProxyInfo() C.ProxyInfo {
+func (t *SudokuV2) ProxyInfo() C.ProxyInfo {
 	info := t.Base.ProxyInfo()
 	info.DialerProxy = t.option.DialerProxy
 	return info
 }
 
 // Close implements C.ProxyAdapter
-func (t *TSudoku) Close() error {
+func (t *SudokuV2) Close() error {
 	_ = t.client.Close()
 	if t.httpht != nil {
 		_ = t.httpht.Close()
@@ -85,7 +86,7 @@ func (t *TSudoku) Close() error {
 }
 
 // listenPacket returns a socket for UDP to the server, and its address.
-func (t *TSudoku) listenPacket(ctx context.Context) (net.PacketConn, net.Addr, error) {
+func (t *SudokuV2) listenPacket(ctx context.Context) (net.PacketConn, net.Addr, error) {
 	addr, err := resolveUDPAddr(ctx, "udp", t.addr, t.prefer)
 	if err != nil {
 		return nil, nil, err
@@ -97,7 +98,7 @@ func (t *TSudoku) listenPacket(ctx context.Context) (net.PacketConn, net.Addr, e
 	return pc, addr, nil
 }
 
-func NewTSudoku(option SudokuOption) (*TSudoku, error) {
+func NewSudokuV2(option SudokuOption) (*SudokuV2, error) {
 	if option.Server == "" {
 		return nil, errors.New("server is required")
 	}
@@ -125,7 +126,7 @@ func NewTSudoku(option SudokuOption) (*TSudoku, error) {
 	}
 
 	addr := net.JoinHostPort(option.Server, strconv.Itoa(option.Port))
-	outbound := &TSudoku{
+	outbound := &SudokuV2{
 		Base: NewBase(BaseOption{
 			Name:         option.Name,
 			Addr:         addr,
@@ -139,7 +140,7 @@ func NewTSudoku(option SudokuOption) (*TSudoku, error) {
 			Prefer:       option.IPVersion,
 		}),
 		option: &option,
-		client: tsudoku.NewClient(hs, conns),
+		client: sudokuv2.NewClient(hs, conns),
 	}
 	outbound.dialer = option.NewDialer(outbound.DialOptions())
 
@@ -147,33 +148,36 @@ func NewTSudoku(option SudokuOption) (*TSudoku, error) {
 		return outbound.dialer.DialContext(ctx, "tcp", outbound.addr)
 	}
 	outbound.client.ListenPacket = outbound.listenPacket
-	if ht := option.HTTPHT; ht != nil && ht.Enable {
+	if hm := option.HTTPMaskOptions; hm != nil && !hm.Disable {
 		// UDP goes over the session too, as UDP over TCP; with udp-mode
-		// force, the session goes over HTTP/3.
-		host := ht.Host
-		if host == "" {
-			host = "http://" + addr
+		// force, the session goes over HTTP/3. Connections go to the
+		// server whatever the host, which is only the Host and SNI.
+		if hm.Mode != "" || hm.PathRoot != "" || hm.Multiplex != "" {
+			return nil, errors.New("httpmask: mode, path-root and multiplex are for sudoku version 1")
 		}
-		u, err := url.Parse(host)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-			return nil, fmt.Errorf("httpht host: %q is not an http(s) URL", host)
+		if strings.Contains(hm.Host, "/") {
+			return nil, fmt.Errorf("httpmask: host %q is not a domain or domain:port", hm.Host)
 		}
-		tc, err := ca.GetTLSConfig(ca.Option{
-			TLSConfig:   &tls.Config{ServerName: u.Hostname(), InsecureSkipVerify: ht.SkipCertVerify},
-			Fingerprint: ht.Fingerprint,
-		})
+		u := &url.URL{Scheme: "http", Host: hm.Host, Path: "/"}
+		if hm.TLS {
+			u.Scheme = "https"
+		}
+		if u.Host == "" {
+			u.Host = addr
+		}
+		if udpMode == "force" && !hm.TLS {
+			return nil, errors.New("httpmask: udp-mode force takes HTTP/3, which needs tls")
+		}
+		tc, err := ca.GetTLSConfig(ca.Option{TLSConfig: &tls.Config{ServerName: u.Hostname()}})
 		if err != nil {
 			return nil, err
 		}
 		if udpMode == "force" {
-			if u.Scheme != "https" {
-				return nil, fmt.Errorf(`udp-mode force with httpht takes HTTP/3, which needs an https host, not %q`, host)
-			}
-			outbound.httpht = httpht.NewH3Dialer(host, option.ServerKey, tc, func(ctx context.Context, _ string) (net.PacketConn, net.Addr, error) {
+			outbound.httpht = httpht.NewH3Dialer(u.String(), option.ServerKey, tc, func(ctx context.Context, _ string) (net.PacketConn, net.Addr, error) {
 				return outbound.listenPacket(ctx)
 			})
 		} else {
-			outbound.httpht = httpht.NewDialer(host, option.ServerKey, tc, func(ctx context.Context, _, _ string) (net.Conn, error) {
+			outbound.httpht = httpht.NewDialer(u.String(), option.ServerKey, tc, func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return dial(ctx)
 			})
 		}

@@ -2,6 +2,8 @@ package sudoku
 
 import (
 	"errors"
+
+	"golang.org/x/exp/slices"
 )
 
 // Packed codec (data plane, 1.25x). The stream is a sequence of symbols,
@@ -223,7 +225,7 @@ func (e *PackedEncoder) append(dst, p []byte, tail int) []byte {
 	// each group be stored with one 64-bit write.
 	n := len(p) + tail + int(int64(len(p))*e.pd.rate>>16) + 6
 	w := len(dst)
-	dst = grow(dst, (n+3)/4*5+8)
+	dst = slices.Grow(dst, (n+3)/4*5+8)
 	buf := dst[:cap(dst)]
 	for e.pd.rate == 0 && len(p) >= 4 { // no padding: whole groups straight from p, an epoch at a time
 		k := min(len(p), e.left) &^ 3
