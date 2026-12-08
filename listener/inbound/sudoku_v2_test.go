@@ -151,11 +151,11 @@ func TestInboundSudokuV2_UDPForce(t *testing.T) {
 	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 
-// TestInboundSudokuV2_LowEntropy runs the session in the low-entropy layout;
-// the server takes either layout without configuration.
-func TestInboundSudokuV2_LowEntropy(t *testing.T) {
+// TestInboundSudokuV2_EntropyTable runs the session in the low-entropy
+// layout; the server takes either layout without configuration.
+func TestInboundSudokuV2_EntropyTable(t *testing.T) {
 	inboundOptions, outboundOptions := sudokuV2Options()
-	outboundOptions.LowEntropy = true
+	outboundOptions.TableType = "prefer_entropy"
 	testInboundSudokuV2(t, inboundOptions, outboundOptions)
 }
 

@@ -1,19 +1,30 @@
 # Sudoku v2
 
-mihomo 内置 sudoku 第二版，即 [tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) 协议。它和 sudoku v1 共用 `type: sudoku`，按独有字段区分：出站写了 `server-key`、入站写了 `users` 就是 v2，否则是 v1。
+mihomo 内置 sudoku 第二版，即 [tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) 协议，与 sudoku v1 线上兼容地共存。两版共用 `type: sudoku`，**没有 `version` 字段**，靠各自独有的字段区分：
 
-实现与上游 tsudoku 线上兼容，可以和上游的 tsudoku 客户端或服务端互通。代码位于 `transport/sudoku/v2`（v1 仍在 `transport/sudoku`，两版共用 `transport/sudoku/internal/grid` 里的 288 个数独盘面），其中 `sudoku`、`session`、`mux`、`httpht` 四个子包从上游同步，改动只为兼容 Go 1.20 和 mihomo 的依赖。
+| 版本 | 出站（`proxies`） | 入站（`listeners`） |
+|---|---|---|
+| v1 | 不写 `server-key` | 不写 `users` |
+| v2 | 写了 `server-key` | 写了 `users` |
+
+也就是说，看到 `server-key` 或 `users`，这一项就是 v2。属于 v2 的其他字段（`padding-rate`、`udp-mode`、`conns`）只写在 v2 里：只写这些而不写 `server-key` / `users` 会直接报错，不会悄悄按 v1 处理。
+
+三个同名字段在两版里语义不同，写配置时注意：
+
+| 字段 | v1 | v2 |
+|---|---|---|
+| `key` | 双方共享的密钥 | 出站填用户私钥，入站填服务端私钥 |
+| `table-type` | 可选 `prefer_ascii`、`prefer_entropy`，还可分方向 | 只能 `prefer_ascii`（默认）或 `prefer_entropy`，整条会话统一 |
+| `httpmask` | 默认开启，字段齐全 | 默认关闭，只有少数几个字段，见 [httpmask](#httpmask) |
 
 ## 密钥
 
-sudoku v2 使用 X25519 密钥，编码为 base64url：
+v2 使用 X25519 密钥，编码为 base64url，与上游 tsudoku 通用：
 
 ```sh
 mihomo generate sudoku-v2-keypair   # 服务端：PrivateKey 填入站 key，PublicKey 填出站 server-key
 mihomo generate sudoku-v2-user      # 每个用户：PrivateKey 填出站 key，Credential 填入站 users[].key
 ```
-
-与上游 `tsudoku keygen` 的输出通用。
 
 ## 出站（客户端）
 
@@ -24,11 +35,11 @@ proxies:
     server: example.com
     port: 443
     key: "<用户私钥>"
-    server-key: "<服务端公钥>"
-    # padding-rate: 0       # 填充率，0-1
-    # udp-mode: "on"        # on / off / force
-    # conns: 2              # 会话池大小
-    # low-entropy: true     # 低熵布局
+    server-key: "<服务端公钥>"   # 写了它就是 v2
+    # padding-rate: 0            # 填充率，0-1
+    # udp-mode: "on"             # on / off / force
+    # conns: 2                   # 会话池大小
+    # table-type: prefer_ascii   # prefer_ascii（默认）或 prefer_entropy
     # httpmask:
     #   tls: true
     #   host: "cdn.example.com"
@@ -36,12 +47,12 @@ proxies:
 
 | 字段 | 说明 |
 |---|---|
-| `key` | 用户私钥。v2 中 `key` 不再是共享密钥。 |
-| `server-key` | 服务端公钥。 |
+| `key` | 用户私钥。 |
+| `server-key` | 服务端公钥；写了这一项即为 v2。 |
 | `padding-rate` | 填充率，取值 0-1，默认 0。两端可以不同，各自控制自己发出的流量。 |
 | `udp-mode` | `on`（默认）：TCP 走 TCP 会话，UDP 走原生 UDP（QUIC 跑在 sudoku 数据报之上）。`off`：UDP 也在 TCP 会话里传。`force`：TCP 和 UDP 都走原生 UDP。 |
 | `conns` | 会话池大小，默认 2。连接分散在这些会话上，每个会话首次需要时才建立。 |
-| `low-entropy` | `true` 时整个会话（含握手）使用低熵布局：每个字节平均约 3 位为 1，数据面开销仍为 1.25x。服务端无需配置，两种布局都接受。 |
+| `table-type` | `prefer_ascii`（默认）为普通布局；`prefer_entropy` 让整个会话（含握手）改用低熵布局，每个字节平均约 3 位为 1，数据面开销仍为 1.25x。服务端无需配置，两种布局都接受。分方向的值属于 v1，这里会报错。 |
 | `httpmask` | 用 HTTP(S) 承载会话，可以经过 CDN。见下文 [httpmask](#httpmask)。 |
 
 `dialer-proxy`、`interface-name`、`routing-mark`、`ip-version`、`tfo`、`mptcp` 等通用字段都可用：TCP 会话和原生 UDP 都通过 mihomo 的 dialer 建立。
@@ -55,11 +66,11 @@ listeners:
     port: 443
     listen: 0.0.0.0
     key: "<服务端私钥>"
-    users:
+    users:                    # 写了它就是 v2，至少一个
       - key: "<用户凭据>"
         alias: alice
     # padding-rate: 0
-    # udp-mode: "on"        # on / off
+    # udp-mode: "on"          # on / off
     # httpmask: {}
     # fallback: "127.0.0.1:80"
 ```
@@ -67,7 +78,7 @@ listeners:
 | 字段 | 说明 |
 |---|---|
 | `key` | 服务端私钥。 |
-| `users` | 用户列表，写了它即为 v2，至少一个。`key` 为用户凭据。`alias` 可选，用作入站用户名，可在 `IN-USER` 规则中匹配；默认取 UID 的十六进制。 |
+| `users` | 用户列表，写了这一项即为 v2，至少一个。`key` 为用户凭据。`alias` 可选，用作入站用户名，可在 `IN-USER` 规则中匹配；默认取 UID 的十六进制。 |
 | `padding-rate` | 服务端发出流量的填充率，0-1。 |
 | `udp-mode` | `on`（默认）：在同一端口监听原生 UDP。`off`：不监听。 |
 | `httpmask` | 写出这一项，同一端口就也接受经 HTTP(S) 承载的会话（例如 CDN 回源）。 |
@@ -92,7 +103,9 @@ v2 沿用 v1 的 `httpmask`，但有三点不同：
 
 同时设了 `udp-mode: force` 时改用 HTTP/3，需要 `tls: true`。
 
-## 与上游的同步
+## 代码与上游同步
+
+代码位于 `transport/sudoku/v2`，v1 仍在 `transport/sudoku`，两版共用 `transport/sudoku/internal/grid` 里的 288 个数独盘面。
 
 `transport/sudoku/v2/{sudoku,session,mux,httpht}` 跟随上游 tsudoku 更新，由 `.github/scripts/sync-tsudoku.sh` 自动同步（见 [docs/fork.md](fork.md)）。同步时做的兼容改动有：
 
