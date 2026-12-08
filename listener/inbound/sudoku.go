@@ -15,8 +15,6 @@ type SudokuOption struct {
 	BaseOption
 	Key                    string                 `inbound:"key"`
 	AEADMethod             string                 `inbound:"aead-method,omitempty"`
-	PaddingMin             *int                   `inbound:"padding-min,omitempty"`
-	PaddingMax             *int                   `inbound:"padding-max,omitempty"`
 	TableType              string                 `inbound:"table-type,omitempty"` // "prefer_ascii", "prefer_entropy", or directional "up_ascii_down_entropy"/"up_entropy_down_ascii"
 	HandshakeTimeoutSecond *int                   `inbound:"handshake-timeout,omitempty"`
 	EnablePureDownlink     *bool                  `inbound:"enable-pure-downlink,omitempty"`
@@ -76,8 +74,7 @@ func NewSudoku(options *SudokuOption) (*Sudoku, error) {
 		Listen:                 base.RawAddress(),
 		Key:                    options.Key,
 		AEADMethod:             options.AEADMethod,
-		PaddingMin:             options.PaddingMin,
-		PaddingMax:             options.PaddingMax,
+		PaddingRate:            options.PaddingRate,
 		TableType:              options.TableType,
 		HandshakeTimeoutSecond: options.HandshakeTimeoutSecond,
 		EnablePureDownlink:     options.EnablePureDownlink,
@@ -110,8 +107,8 @@ func NewSudoku(options *SudokuOption) (*Sudoku, error) {
 		for _, u := range options.Users {
 			serverConf.Users = append(serverConf.Users, LC.SudokuUser{Key: u.Key, Alias: u.Alias})
 		}
-	} else if options.PaddingRate != 0 || options.UDPMode != "" {
-		return nil, fmt.Errorf("padding-rate and udp-mode are for sudoku v2, which takes users")
+	} else if options.UDPMode != "" {
+		return nil, fmt.Errorf("udp-mode is for sudoku v2, which takes users")
 	}
 
 	return &Sudoku{

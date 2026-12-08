@@ -49,9 +49,8 @@ type SudokuOption struct {
 	Port               int                    `proxy:"port"`
 	Key                string                 `proxy:"key"`
 	AEADMethod         string                 `proxy:"aead-method,omitempty"`
-	PaddingMin         *int                   `proxy:"padding-min,omitempty"`
-	PaddingMax         *int                   `proxy:"padding-max,omitempty"`
-	TableType          string                 `proxy:"table-type,omitempty"` // "prefer_ascii", "prefer_entropy", or directional "up_ascii_down_entropy"/"up_entropy_down_ascii"
+	PaddingRate        float64                `proxy:"padding-rate,omitempty"` // in [0, 1]
+	TableType          string                 `proxy:"table-type,omitempty"`   // "prefer_ascii", "prefer_entropy", or directional "up_ascii_down_entropy"/"up_entropy_down_ascii"
 	EnablePureDownlink *bool                  `proxy:"enable-pure-downlink,omitempty"`
 	HTTPMask           *bool                  `proxy:"http-mask,omitempty"`
 	HTTPMaskMode       string                 `proxy:"http-mask-mode,omitempty"`      // "legacy" (default), "stream", "poll", "auto", "ws"
@@ -65,10 +64,9 @@ type SudokuOption struct {
 	CustomTables       []string               `proxy:"custom-tables,omitempty"` // optional table rotation patterns, overrides custom-table when non-empty
 
 	// sudoku v2, selected by server-key: key is then the user's private key.
-	ServerKey   string  `proxy:"server-key,omitempty"`   // the server's public key
-	PaddingRate float64 `proxy:"padding-rate,omitempty"` // in [0, 1]
-	UDPMode     string  `proxy:"udp-mode,omitempty"`     // "on" (default), "off" or "force"
-	Conns       int     `proxy:"conns,omitempty"`        // sessions in the pool, default 2
+	ServerKey string `proxy:"server-key,omitempty"` // the server's public key
+	UDPMode   string `proxy:"udp-mode,omitempty"`   // "on" (default), "off" or "force"
+	Conns     int    `proxy:"conns,omitempty"`      // sessions in the pool, default 2
 }
 
 // SudokuHTTPMaskOptions carries the session over HTTP. Version 1 uses it
@@ -187,8 +185,8 @@ func NewSudoku(option SudokuOption) (*Sudoku, error) {
 	if option.ServerKey != "" {
 		return newSudokuV2(option)
 	}
-	if option.PaddingRate != 0 || option.UDPMode != "" || option.Conns != 0 {
-		return nil, errors.New("padding-rate, udp-mode and conns are for sudoku v2, which takes server-key")
+	if option.UDPMode != "" || option.Conns != 0 {
+		return nil, errors.New("udp-mode and conns are for sudoku v2, which takes server-key")
 	}
 
 	defaultConf := sudoku.DefaultConfig()
@@ -196,7 +194,10 @@ func NewSudoku(option SudokuOption) (*Sudoku, error) {
 	if err != nil {
 		return nil, err
 	}
-	paddingMin, paddingMax := sudoku.ResolvePadding(option.PaddingMin, option.PaddingMax, defaultConf.PaddingMin, defaultConf.PaddingMax)
+	paddingRate := option.PaddingRate
+	if paddingRate < 0 || paddingRate > 1 {
+		return nil, fmt.Errorf("padding-rate %v is outside [0, 1]", paddingRate)
+	}
 	enablePureDownlink := sudoku.DerefBool(option.EnablePureDownlink, defaultConf.EnablePureDownlink)
 
 	disableHTTPMask := defaultConf.DisableHTTPMask
@@ -237,8 +238,7 @@ func NewSudoku(option SudokuOption) (*Sudoku, error) {
 		ServerAddress:           net.JoinHostPort(option.Server, strconv.Itoa(option.Port)),
 		Key:                     option.Key,
 		AEADMethod:              defaultConf.AEADMethod,
-		PaddingMin:              paddingMin,
-		PaddingMax:              paddingMax,
+		PaddingRate:             paddingRate,
 		EnablePureDownlink:      enablePureDownlink,
 		HandshakeTimeoutSeconds: defaultConf.HandshakeTimeoutSeconds,
 		DisableHTTPMask:         disableHTTPMask,
