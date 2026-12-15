@@ -70,7 +70,7 @@ listeners:
       - key: "<用户凭据>"
         alias: alice
     # padding-rate: 0
-    # udp-mode: "on"          # on / off
+    # udp-mode: "on"          # on / off / force
     # httpmask: {}
     # fallback: "127.0.0.1:80"
 ```
@@ -80,7 +80,7 @@ listeners:
 | `key` | 服务端私钥。 |
 | `users` | 用户列表，写了这一项即为 v2，至少一个。`key` 为用户凭据。`alias` 可选，用作入站用户名，可在 `IN-USER` 规则中匹配；默认取 UID 的十六进制。 |
 | `padding-rate` | 服务端发出流量的填充率，0-1，默认 0，v1 与 v2 通用。 |
-| `udp-mode` | `on`（默认）：在同一端口监听原生 UDP。`off`：不监听。 |
+| `udp-mode` | `on`（默认）：在同一端口监听原生 UDP。`off`：不监听。`force`：只监听原生 UDP，不开 TCP，仅供 `udp-mode: force` 的客户端；不能开启 `httpmask`，`fallback` 不起作用（填了只告警），对无效数据报不作回应。 |
 | `httpmask` | 写出这一项，同一端口就也接受经 HTTP(S) 承载的会话（例如 CDN 回源）。 |
 | `fallback` | 握手失败的连接会连同已收到的字节，原样转发到这里，因此探测者只会看到回落服务。取值为 `host:port` 或 `http(s)` URL。开启 httpmask 时，不属于会话的 HTTP 请求会被反向代理到这里。不填则直接关闭连接。 |
 | `mux-option` | 与 v1 相同，为 mihomo 私有的 sing-mux 扩展。 |
@@ -105,9 +105,9 @@ v2 沿用 v1 的 `httpmask`，但有三点不同：
 
 ## 代码与上游同步
 
-代码位于 `transport/sudoku/v2`，v1 仍在 `transport/sudoku`，两版共用 `transport/sudoku/internal/grid` 里的 288 个数独盘面。
+代码位于 `transport/sudoku/tsudoku`，v1 仍在 `transport/sudoku`，两版共用 `transport/sudoku/internal/grid` 里的 288 个数独盘面。
 
-`transport/sudoku/v2/{sudoku,session,mux,httpht}` 跟随上游 tsudoku 更新，由 `.github/scripts/sync-tsudoku.sh` 自动同步（见 [docs/fork.md](fork.md)）。同步时做的兼容改动有：
+`transport/sudoku/tsudoku/{sudoku,session,mux,httpht}` 跟随上游 tsudoku 更新，由 `.github/scripts/sync-tsudoku.sh` 自动同步（见 [docs/fork.md](fork.md)）。同步时做的兼容改动有：
 
 - `crypto/hkdf`、`crypto/sha3` 换成 `golang.org/x/crypto`；
 - `math/rand/v2` 换成 `github.com/metacubex/randv2`；

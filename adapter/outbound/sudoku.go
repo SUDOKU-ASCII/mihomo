@@ -16,10 +16,10 @@ import (
 	"github.com/metacubex/mihomo/transport/socks5"
 	"github.com/metacubex/mihomo/transport/sudoku"
 	"github.com/metacubex/mihomo/transport/sudoku/obfs/httpmask"
-	sudokuv2 "github.com/metacubex/mihomo/transport/sudoku/v2"
-	"github.com/metacubex/mihomo/transport/sudoku/v2/httpht"
-	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
-	codec "github.com/metacubex/mihomo/transport/sudoku/v2/sudoku"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/httpht"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/session"
+	codec "github.com/metacubex/mihomo/transport/sudoku/tsudoku/sudoku"
 
 	"github.com/metacubex/tls"
 )
@@ -36,7 +36,7 @@ type Sudoku struct {
 	httpMaskKey    string
 
 	// sudoku v2, with server-key
-	client  *sudokuv2.Client
+	client  *tsudoku.Client
 	httpht  *httpht.Dialer
 	tcpQUIC bool // TCP over native UDP
 	udpQUIC bool // UDP over native UDP
@@ -462,7 +462,7 @@ func (s *Sudoku) dialV2(ctx context.Context, metadata *C.Metadata) (_ C.Conn, er
 }
 
 func (s *Sudoku) listenPacketV2(ctx context.Context) (_ C.PacketConn, err error) {
-	var d sudokuv2.Datagrams
+	var d tsudoku.Datagrams
 	if s.udpQUIC {
 		d, err = s.client.ListenQUICUDP(ctx)
 	} else {
@@ -471,7 +471,7 @@ func (s *Sudoku) listenPacketV2(ctx context.Context) (_ C.PacketConn, err error)
 	if err != nil {
 		return nil, fmt.Errorf("%s connect error: %w", s.addr, err)
 	}
-	return NewPacketConn(sudokuv2.NewPacketConn(d), s), nil
+	return NewPacketConn(tsudoku.NewPacketConn(d), s), nil
 }
 
 // listenPacket returns a socket for UDP to the server, and its address.
@@ -530,7 +530,7 @@ func newSudokuV2(option SudokuOption) (*Sudoku, error) {
 			Prefer:       option.IPVersion,
 		}),
 		option: &option,
-		client: sudokuv2.NewClient(hs, conns),
+		client: tsudoku.NewClient(hs, conns),
 	}
 	outbound.dialer = option.NewDialer(outbound.DialOptions())
 

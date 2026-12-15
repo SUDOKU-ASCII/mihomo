@@ -13,7 +13,7 @@ import (
 	"github.com/metacubex/mihomo/adapter/outbound"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/listener/inbound"
-	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/session"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -166,6 +166,30 @@ func TestInboundSudokuV2_UDPForce(t *testing.T) {
 	inboundOptions, outboundOptions := sudokuV2Options()
 	outboundOptions.UDPMode = "force"
 	testInboundSudokuV2(t, inboundOptions, outboundOptions)
+}
+
+// TestInboundSudokuV2_ServerUDPForce runs a server that serves native UDP
+// alone: its fallback is unused, and httpmask, over TCP, is refused.
+func TestInboundSudokuV2_ServerUDPForce(t *testing.T) {
+	inboundOptions, outboundOptions := sudokuV2Options()
+	inboundOptions.UDPMode = "force"
+	inboundOptions.Fallback = "127.0.0.1:80"
+	outboundOptions.UDPMode = "force"
+	testInboundSudokuV2(t, inboundOptions, outboundOptions)
+
+	inboundOptions, _ = sudokuV2Options()
+	inboundOptions.UDPMode = "force"
+	inboundOptions.HTTPMaskOptions = &inbound.SudokuHTTPMaskOptions{}
+	inboundOptions.BaseOption = inbound.BaseOption{NameStr: "sudoku_v2_inbound", Listen: "127.0.0.1", Port: "0"}
+	in, err := inbound.NewSudoku(&inboundOptions)
+	if !assert.NoError(t, err) {
+		return
+	}
+	tunnel := NewHttpTestTunnel()
+	defer tunnel.Close()
+	if !assert.Error(t, in.Listen(tunnel)) {
+		in.Close()
+	}
 }
 
 // TestInboundSudokuV2_EntropyTable runs the session in the low-entropy

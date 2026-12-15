@@ -1,4 +1,4 @@
-package sudoku
+package tsudoku
 
 import (
 	"bufio"
@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/sudoku/v2/mux"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/mux"
 	"github.com/metacubex/mihomo/transport/tuic/common"
 
 	"github.com/metacubex/quic-go"

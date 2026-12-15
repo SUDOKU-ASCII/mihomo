@@ -7,7 +7,7 @@ import (
 
 	"github.com/metacubex/mihomo/component/ech"
 	"github.com/metacubex/mihomo/transport/sudoku"
-	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/session"
 	"github.com/metacubex/mihomo/transport/vless/encryption"
 
 	"github.com/gofrs/uuid/v5"

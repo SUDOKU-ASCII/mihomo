@@ -4,7 +4,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/metacubex/mihomo/transport/sudoku/v2/sudoku"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/sudoku"
 )
 
 // writeChunk bounds how much plaintext one encode pass takes, and with it

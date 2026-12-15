@@ -1,4 +1,4 @@
-package sudoku
+package tsudoku
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 
 	"github.com/metacubex/mihomo/common/pool"
 	"github.com/metacubex/mihomo/transport/socks5"
-	"github.com/metacubex/mihomo/transport/sudoku/v2/mux"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/mux"
 )
 
 var errDeadline = errors.New("sudoku: deadline not supported")

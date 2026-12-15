@@ -29,7 +29,7 @@ type SudokuOption struct {
 	// sudoku v2, selected by users: key is then the server's private key.
 	Users       []SudokuUser `inbound:"users,omitempty"`
 	PaddingRate float64      `inbound:"padding-rate,omitempty"` // in [0, 1]
-	UDPMode     string       `inbound:"udp-mode,omitempty"`     // native UDP, "on" (default) or "off"
+	UDPMode     string       `inbound:"udp-mode,omitempty"`     // native UDP, "on" (default), "off" or "force" (native UDP alone)
 
 	// mihomo private extension (not the part of standard Sudoku protocol)
 	MuxOption MuxOption `inbound:"mux-option,omitempty"`

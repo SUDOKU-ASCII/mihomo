@@ -7,7 +7,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/metacubex/mihomo/transport/sudoku/v2/sudoku"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/sudoku"
 	mathrand "github.com/metacubex/randv2"
 )
 

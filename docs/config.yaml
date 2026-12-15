@@ -414,6 +414,7 @@ proxies: # socks5
     server: server
     port: 44046
     psk: yourpsk
+    # userkey: per-user-client-id # v6 only; sent as the Snell ClientID
     # version: 4 # support 1/2/3/4/5/6
     # udp: true # support UDP on version 3/4/5/6
     # reuse: false # v4/5/6 only
@@ -593,8 +594,13 @@ proxies: # socks5
     port: 443
     udp: true
     tls: true
-    # mux: true # relay+mtls when tls is also true
-    # sni: relay.example.com
+    # mux: true # with tls enabled and ws disabled, this selects relay+mtls
+    # ws: true # enables WebSocket; combine with tls/mux for relay+wss/mws/mwss
+    # ws-opts:
+    #   path: /ws # GOST default; set to match the listener's ws.path
+    #   headers:
+    #     Host: relay.example.com
+    # sni: relay.example.com # optional; defaults to ws-opts.headers.Host, or server if absent
     # username: user
     # password: pass
     # client-fingerprint: chrome
@@ -1049,6 +1055,8 @@ proxies: # socks5
     xhttp-opts:
       path: "/"
       host: xxx.com
+      # max-receive-buffer-per-stream: 0 # Bytes; 0 keeps the HTTP/2 library default. HTTP/2 only.
+      # Larger windows may improve high-bandwidth/high-latency downloads but increase memory use and loaded latency.
       # mode: "stream-one" # Available: "stream-one", "stream-up" or "packet-up"
       # headers:
       #   X-Forwarded-For: ""
@@ -1078,6 +1086,7 @@ proxies: # socks5
       #   h-keep-alive-period: 0
       # download-settings:
       #   ## xhttp part
+      #   max-receive-buffer-per-stream: 8388608 # 8 MiB; omitted inherits above, explicit 0 restores the library default.
       #   path: "/"
       #   host: xxx.com
       #   headers:
@@ -2616,7 +2625,7 @@ listeners:
     #     alias: alice # 可选：用户名，用于日志和 IN-USER 规则；默认为 UID 的十六进制
     aead-method: chacha20-poly1305 # 仅 v1：chacha20-poly1305、aes-128-gcm、none（不建议；none 不提供 AEAD 保护）
     # padding-rate: 0 # v1 与 v2 通用：填充率，0-1，默认 0。每次写入在 0 到该值之间随机取一个填充概率
-    # udp-mode: "on" # 仅 v2：on（默认，同端口提供原生 UDP）、off
+    # udp-mode: "on" # 仅 v2：on（默认，同端口提供原生 UDP）、off、force（只提供原生 UDP，不监听 TCP，仅供 udp-mode: force 的客户端；不能开启 httpmask，fallback 不起作用）
     table-type: prefer_ascii # v1：prefer_ascii、prefer_entropy、up_ascii_down_entropy、up_entropy_down_ascii；v2 不读此项
     # custom-table: xpxvvpvv # 仅 v1：自定义字节布局，必须包含2个x、2个p、4个v，可随意组合；只对 entropy 方向生效
     # custom-tables: ["xpxvvpvv", "vxpvxvvp"] # 仅 v1：自定义字节布局列表（x/v/p），用于多表轮换；非空时覆盖 custom-table

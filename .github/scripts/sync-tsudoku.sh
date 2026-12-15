@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # sync-tsudoku.sh [REF]
 #
-# Brings transport/sudoku/v2/{sudoku,session,mux,httpht} up to REF of the
+# Brings transport/sudoku/tsudoku/{sudoku,session,mux,httpht} up to REF of the
 # upstream tsudoku repository, sudoku v2 (default: its default branch;
 # "latest-tag": its highest version tag, a release candidate below its
 # release). Each file is merged three ways: the upstream file at the recorded
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)
-DEST=transport/sudoku/v2
+DEST=transport/sudoku/tsudoku
 PKGS=(sudoku session mux httpht)
 REPO=${TSUDOKU_REPO:-https://github.com/SUDOKU-ASCII/tsudoku.git}
 REF=${1:-HEAD}
@@ -45,7 +45,7 @@ echo "tsudoku: $BASE -> $NEW ($REF)"
 # rewrite applies to an upstream tree what every synced file needs.
 rewrite() {
 	find "$1" -name '*.go' -print0 | xargs -0 perl -pi -e '
-		s#github.com/SUDOKU-ASCII/tsudoku/#github.com/metacubex/mihomo/transport/sudoku/v2/#g;
+		s#github.com/SUDOKU-ASCII/tsudoku/#github.com/metacubex/mihomo/transport/sudoku/tsudoku/#g;
 		s#github.com/sagernet/quic-go#github.com/metacubex/quic-go#g;
 		s#^(\t)"math/rand/v2"$#$1rand "github.com/metacubex/randv2"#;
 		s#^(\t\w+ )"math/rand/v2"$#$1"github.com/metacubex/randv2"#;
