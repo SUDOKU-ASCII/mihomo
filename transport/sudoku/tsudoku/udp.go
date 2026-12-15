@@ -1,4 +1,4 @@
-package sudoku
+package tsudoku
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/metacubex/mihomo/transport/sudoku/v2/session"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/session"
 )
 
 // Native UDP carries QUIC. Each client socket is one native UDP session:

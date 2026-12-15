@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"sync"
 
-	"github.com/metacubex/mihomo/transport/sudoku/v2/sudoku"
+	"github.com/metacubex/mihomo/transport/sudoku/tsudoku/sudoku"
 )
 
 // Native UDP (docs/protocol.md, "UDP"). A message travels in one datagram,
